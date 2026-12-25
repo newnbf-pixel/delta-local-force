@@ -7,6 +7,7 @@ import '../models/game_models.dart';
 import '../models/map_data.dart';
 import 'game_client.dart';
 import 'host_server.dart';
+import 'native_bridge.dart';
 import 'network_utils.dart';
 import 'protocol.dart';
 
@@ -24,12 +25,13 @@ class FeedEntry {
   });
 }
 
-/// Manages the active multiplayer session (Host or Client), snapshots, interpolation, and events.
+/// Manages the active multiplayer session (Host or Client) across Wi-Fi/Hotspot and Bluetooth.
 class SessionController extends ChangeNotifier {
   HostGameServer? _hostServer;
   GameClient? _client;
 
   bool _isHost = false;
+  bool _disposed = false;
   String? _localPlayerId;
   RoomConfig? _roomConfig;
   GamePhase _phase = GamePhase.lobby;
@@ -56,6 +58,7 @@ class SessionController extends ChangeNotifier {
   WorldSnapshot? get latestSnapshot => _currSnapshot;
   MatchResult? get matchResult => _currSnapshot?.result;
   String? get disconnectErrorCode => _disconnectErrorCode;
+
   List<FeedEntry> get recentFeed {
     final cutoff = DateTime.now().subtract(const Duration(seconds: 4));
     _feed.removeWhere((e) => e.createdAt.isBefore(cutoff));
@@ -63,13 +66,17 @@ class SessionController extends ChangeNotifier {
   }
 
   Stream<List<CombatEvent>> get combatEventsStream => _combatEventsController.stream;
-
   GameMap get currentMap => GameMap.byId(_roomConfig?.mapId ?? 'desert_outpost');
 
   RoomInvitePayload? get hostInvite => _hostServer?.invitePayload;
   String get hostIp => _hostServer?.hostIp ?? '';
+  List<String> get hostIps => _hostServer?.hostIps ?? const [];
   int get hostPort => _hostServer?.port ?? NetMsg.defaultWsPort;
   bool get isUdpBroadcasting => _hostServer?.isUdpBroadcasting ?? false;
+  bool get isHostBluetoothActive => _hostServer?.isBluetoothServerActive ?? false;
+  bool get isClientBluetooth => _client?.isBluetoothConnection ?? false;
+  bool get canHostServeApk => _hostServer?.canServeApk ?? false;
+  String get hostApkDownloadUrl => _hostServer?.apkDownloadUrl ?? '';
   int get pingMs => _isHost ? 0 : (_client?.pingMs ?? 0);
 
   LobbyPlayer? get localLobbyPlayer {
@@ -86,13 +93,12 @@ class SessionController extends ChangeNotifier {
 
   int get connectedPlayerCount => _lobbyPlayers.where((p) => p.connected).length;
 
-  /// Creates and starts a new local Host room.
+  /// Creates and starts a new local Host room (Wi-Fi/Hotspot + Android Bluetooth RFCOMM).
   Future<void> createRoom({
     required String playerName,
     required String roomName,
     required String mapId,
     required int maxPlayers,
-    required int roundDurationSec,
   }) async {
     await leaveSession();
 
@@ -101,7 +107,6 @@ class SessionController extends ChangeNotifier {
       roomCode: NetworkUtils.generateRoomCode(),
       mapId: mapId,
       maxPlayers: maxPlayers.clamp(2, 8),
-      roundDurationSec: roundDurationSec,
     );
 
     _isHost = true;
@@ -115,7 +120,7 @@ class SessionController extends ChangeNotifier {
       onLobbyUpdated: (players, phase) {
         _lobbyPlayers = players;
         _phase = phase;
-        notifyListeners();
+        _safeNotify();
       },
       onSnapshot: _onWorldSnapshot,
     );
@@ -123,12 +128,23 @@ class SessionController extends ChangeNotifier {
     _hostServer = server;
     _localPlayerId = server.hostPlayerId;
     await server.start();
-    notifyListeners();
+    _safeNotify();
   }
 
-  /// Joins an existing Host room over local Wi-Fi / Hotspot.
+  Future<void> refreshHostNetwork() async {
+    await _hostServer?.refreshLocalIps();
+    _safeNotify();
+  }
+
+  Future<bool> enableHostBluetooth() async {
+    final ok = await _hostServer?.enableBluetoothServer() ?? false;
+    _safeNotify();
+    return ok;
+  }
+
+  /// Joins an existing Host room over Wi-Fi / Hotspot (supports multi-IP parallel racing!).
   Future<({bool ok, String? errorCode})> joinRoom({
-    required String hostIp,
+    required List<String> hostIps,
     required int port,
     required String playerName,
     String roomCode = '',
@@ -139,26 +155,9 @@ class SessionController extends ChangeNotifier {
     _disconnectErrorCode = null;
     _phase = GamePhase.lobby;
 
-    final client = GameClient(
-      onLobbyUpdated: (config, players, phase) {
-        _roomConfig = config;
-        _lobbyPlayers = players;
-        _phase = phase;
-        if (phase == GamePhase.lobby) {
-          _prevSnapshot = null;
-          _currSnapshot = null;
-        }
-        notifyListeners();
-      },
-      onSnapshot: _onWorldSnapshot,
-      onDisconnected: (code) {
-        _disconnectErrorCode = code;
-        notifyListeners();
-      },
-    );
-
-    final res = await client.connect(
-      hostIp: hostIp,
+    final client = _createClient();
+    final res = await client.connectMultiIp(
+      hostIps: hostIps,
       port: port,
       playerName: playerName.trim(),
       roomCode: roomCode,
@@ -172,9 +171,58 @@ class SessionController extends ChangeNotifier {
     _client = client;
     _localPlayerId = client.playerId;
     _roomConfig = client.roomConfig;
-    notifyListeners();
+    _safeNotify();
     return res;
   }
+
+  /// Joins an existing Android Host room directly over Bluetooth Classic RFCOMM (NO Wi-Fi!).
+  Future<({bool ok, String? errorCode})> joinBluetoothRoom({
+    required String address,
+    required String playerName,
+    String roomCode = '',
+  }) async {
+    await leaveSession();
+
+    _isHost = false;
+    _disconnectErrorCode = null;
+    _phase = GamePhase.lobby;
+
+    final client = _createClient();
+    final res = await client.connectBluetooth(
+      address: address,
+      playerName: playerName.trim(),
+      roomCode: roomCode,
+    );
+
+    if (!res.ok) {
+      await client.disconnect();
+      return res;
+    }
+
+    _client = client;
+    _localPlayerId = client.playerId;
+    _roomConfig = client.roomConfig;
+    _safeNotify();
+    return res;
+  }
+
+  GameClient _createClient() => GameClient(
+        onLobbyUpdated: (config, players, phase) {
+          _roomConfig = config;
+          _lobbyPlayers = players;
+          _phase = phase;
+          if (phase == GamePhase.lobby) {
+            _prevSnapshot = null;
+            _currSnapshot = null;
+          }
+          _safeNotify();
+        },
+        onSnapshot: _onWorldSnapshot,
+        onDisconnected: (code) {
+          _disconnectErrorCode = code;
+          _safeNotify();
+        },
+      );
 
   void _onWorldSnapshot(WorldSnapshot snap) {
     _prevSnapshot = _currSnapshot;
@@ -204,10 +252,9 @@ class SessionController extends ChangeNotifier {
         _feed.removeRange(5, _feed.length);
       }
     }
-    notifyListeners();
+    _safeNotify();
   }
 
-  /// Returns smoothly interpolated player snapshots between the last two server ticks.
   List<PlayerSnapshot> getInterpolatedPlayers() {
     final curr = _currSnapshot;
     if (curr == null) return const [];
@@ -221,7 +268,6 @@ class SessionController extends ChangeNotifier {
     return curr.players.map((p) {
       final old = prevById[p.id];
       if (old == null) return p;
-      // Avoid interpolating huge teleport jumps (e.g. spawn reset).
       final distSq = (p.x - old.x) * (p.x - old.x) + (p.y - old.y) * (p.y - old.y);
       if (distSq > 160 * 160) return p;
 
@@ -303,7 +349,6 @@ class SessionController extends ChangeNotifier {
       return;
     }
 
-    // Throttle client network input frames to ~20 Hz (50ms) unless firing/switching weapon.
     final now = DateTime.now();
     if (!forceImmediate &&
         !stamped.firing &&
@@ -314,13 +359,12 @@ class SessionController extends ChangeNotifier {
     _client?.sendInput(stamped);
   }
 
-  bool _disposed = false;
-
   Future<void> leaveSession({bool notify = true}) async {
     await _hostServer?.stop();
     _hostServer = null;
     await _client?.disconnect(notify: false);
     _client = null;
+    await NativeBridge.releaseLocalNetwork();
     _isHost = false;
     _localPlayerId = null;
     _roomConfig = null;
@@ -330,9 +374,11 @@ class SessionController extends ChangeNotifier {
     _currSnapshot = null;
     _disconnectErrorCode = null;
     _feed.clear();
-    if (notify && !_disposed) {
-      notifyListeners();
-    }
+    if (notify) _safeNotify();
+  }
+
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
   }
 
   @override

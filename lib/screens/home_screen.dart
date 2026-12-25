@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/localization.dart';
 import '../core/settings_service.dart';
 import '../core/theme.dart';
+import '../network/native_bridge.dart';
 import '../network/session_controller.dart';
 import 'host_setup_screen.dart';
 import 'join_room_screen.dart';
@@ -72,6 +73,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _shareApk(AppStrings s) async {
+    final ok = await NativeBridge.shareAppApk();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.shareAppFailed)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
@@ -102,9 +112,8 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Tactical Emblem Header
                   Container(
-                    padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 20),
+                    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 18),
                     decoration: BoxDecoration(
                       color: DeltaTheme.surface,
                       borderRadius: BorderRadius.circular(18),
@@ -141,7 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           s.subtitle,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: 13.5,
                             color: DeltaTheme.textSecondary,
                           ),
                         ),
@@ -164,12 +173,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                 color: DeltaTheme.sandAccent,
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                s.offlineBadge,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: DeltaTheme.textPrimary,
+                              Flexible(
+                                child: Text(
+                                  s.offlineBadge,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: DeltaTheme.textPrimary,
+                                  ),
                                 ),
                               ),
                             ],
@@ -181,7 +193,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   const SizedBox(height: 22),
 
-                  // Player Name Field
                   Text(
                     s.playerName,
                     style: const TextStyle(
@@ -210,7 +221,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   const SizedBox(height: 20),
 
-                  // Host Button
                   ElevatedButton.icon(
                     onPressed: () => _openHost(s),
                     icon: const Icon(Icons.add_circle_outline, size: 24),
@@ -219,12 +229,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   const SizedBox(height: 12),
 
-                  // Join Button
                   OutlinedButton.icon(
                     onPressed: () => _openJoin(s),
                     icon: const Icon(Icons.qr_code_scanner, size: 24, color: DeltaTheme.sandAccent),
                     label: Text(s.joinRoom),
                   ),
+
+                  if (NativeBridge.isAndroid) ...[
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: () => _shareApk(s),
+                      icon: const Icon(Icons.share, color: Colors.lightBlueAccent, size: 20),
+                      label: Text(
+                        s.shareAppBtn,
+                        style: const TextStyle(
+                          color: Colors.lightBlueAccent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

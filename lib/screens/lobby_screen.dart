@@ -6,6 +6,7 @@ import '../core/settings_service.dart';
 import '../core/theme.dart';
 import '../game/delta_flame_game.dart';
 import '../models/game_models.dart';
+import '../network/native_bridge.dart';
 import '../network/session_controller.dart';
 import 'game_screen.dart';
 
@@ -24,7 +25,7 @@ class LobbyScreen extends StatefulWidget {
 }
 
 class _LobbyScreenState extends State<LobbyScreen> {
-  bool _showQr = true;
+  bool _showAppDownloadQr = false;
   bool _inGameRoute = false;
   bool _handledDisconnect = false;
 
@@ -122,6 +123,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
+  Future<void> _shareApk(AppStrings s) async {
+    final ok = await NativeBridge.shareAppApk();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.shareAppFailed)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
@@ -130,6 +140,10 @@ class _LobbyScreenState extends State<LobbyScreen> {
     final players = session.lobbyPlayers;
     final me = session.localLobbyPlayer;
     final invite = session.hostInvite;
+
+    final qrData = _showAppDownloadQr
+        ? session.hostApkDownloadUrl
+        : (invite?.toQrString() ?? '');
 
     return PopScope(
       canPop: false,
@@ -145,17 +159,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
             onPressed: _leave,
           ),
           actions: [
-            if (session.isHost && invite != null)
-              TextButton.icon(
-                onPressed: () => setState(() => _showQr = !_showQr),
-                icon: Icon(
-                  _showQr ? Icons.qr_code_2 : Icons.qr_code,
-                  color: DeltaTheme.sandAccent,
-                ),
-                label: Text(
-                  _showQr ? s.hideQr : s.showQr,
-                  style: const TextStyle(color: DeltaTheme.sandAccent),
-                ),
+            if (session.isHost)
+              IconButton(
+                icon: const Icon(Icons.refresh, color: DeltaTheme.sandAccent),
+                tooltip: s.refreshIpBtn,
+                onPressed: session.refreshHostNetwork,
               ),
           ],
         ),
@@ -168,7 +176,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Room Info & Network Status Card
+                    // Room Info, Multi-IP Network & Bluetooth Status Card
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(14),
@@ -176,6 +184,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                           children: [
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -196,66 +205,140 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                         color: DeltaTheme.sandAccent,
                                       ),
                                     ),
+                                    Text(
+                                      s.openModeLabel,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: DeltaTheme.olivePrimary,
+                                      ),
+                                    ),
                                   ],
                                 ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.circle,
-                                          size: 10,
-                                          color: DeltaTheme.success,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          s.wifiReady,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: DeltaTheme.success,
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.circle, size: 10, color: DeltaTheme.success),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            s.wifiReady,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: DeltaTheme.success,
+                                            ),
                                           ),
+                                        ],
+                                      ),
+                                      if (session.isHost && NativeBridge.isAndroid) ...[
+                                        const SizedBox(height: 3),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.bluetooth,
+                                              size: 13,
+                                              color: session.isHostBluetoothActive
+                                                  ? Colors.lightBlueAccent
+                                                  : DeltaTheme.textSecondary,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              session.isHostBluetoothActive
+                                                  ? s.btServerReady
+                                                  : s.btEnableBtn,
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: session.isHostBluetoothActive
+                                                    ? Colors.lightBlueAccent
+                                                    : DeltaTheme.textSecondary,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    if (session.isHost)
-                                      Text(
-                                        '${session.hostIp}:${session.hostPort}',
-                                        textDirection: TextDirection.ltr,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          color: DeltaTheme.textSecondary,
-                                          fontFamily: 'monospace',
+                                      const SizedBox(height: 4),
+                                      if (session.isHost)
+                                        Text(
+                                          session.hostIps
+                                              .map((ip) => '$ip:${session.hostPort}')
+                                              .join('\n'),
+                                          textAlign: TextAlign.end,
+                                          textDirection: TextDirection.ltr,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: DeltaTheme.textSecondary,
+                                            fontFamily: 'monospace',
+                                          ),
+                                        )
+                                      else
+                                        Text(
+                                          session.isClientBluetooth
+                                              ? 'Bluetooth Direct • ${session.pingMs} ms'
+                                              : 'Wi-Fi • ${session.pingMs} ms',
+                                          textDirection: TextDirection.ltr,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: DeltaTheme.textSecondary,
+                                          ),
                                         ),
-                                      )
-                                    else
+                                      const SizedBox(height: 2),
                                       Text(
-                                        'Ping: ${session.pingMs} ms',
-                                        textDirection: TextDirection.ltr,
+                                        '${s.mapName(config?.mapId ?? "desert_outpost")} • ${session.connectedPlayerCount}/${config?.maxPlayers ?? 8}',
                                         style: const TextStyle(
                                           fontSize: 12,
                                           color: DeltaTheme.textSecondary,
                                         ),
                                       ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${s.mapName(config?.mapId ?? "desert_outpost")} • ${session.connectedPlayerCount}/${config?.maxPlayers ?? 8}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: DeltaTheme.textSecondary,
-                                      ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
 
-                            // Large Clear QR Code for Host
-                            if (session.isHost && invite != null && _showQr) ...[
-                              const Divider(height: 22, color: DeltaTheme.border),
+                            // Host QR Code + Mode Switcher (Join QR vs Offline APK Download QR)
+                            if (session.isHost && invite != null) ...[
+                              const Divider(height: 20, color: DeltaTheme.border),
+                              if (session.canHostServeApk) ...[
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: ChoiceChip(
+                                        label: Center(child: Text(s.qrModeJoin)),
+                                        selected: !_showAppDownloadQr,
+                                        selectedColor: DeltaTheme.sandAccent,
+                                        labelStyle: TextStyle(
+                                          color: !_showAppDownloadQr ? Colors.black : DeltaTheme.textPrimary,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5,
+                                        ),
+                                        onSelected: (_) => setState(() => _showAppDownloadQr = false),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: ChoiceChip(
+                                        label: Center(child: Text(s.qrModeApp)),
+                                        selected: _showAppDownloadQr,
+                                        selectedColor: Colors.lightBlueAccent,
+                                        labelStyle: TextStyle(
+                                          color: _showAppDownloadQr ? Colors.black : DeltaTheme.textPrimary,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5,
+                                        ),
+                                        onSelected: (_) => setState(() => _showAppDownloadQr = true),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+
                               Container(
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
@@ -263,21 +346,70 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                   borderRadius: BorderRadius.circular(14),
                                 ),
                                 child: QrImageView(
-                                  data: invite.toQrString(),
+                                  data: qrData,
                                   version: QrVersions.auto,
-                                  size: 210,
+                                  size: 205,
                                   backgroundColor: Colors.white,
                                 ),
                               ),
                               const SizedBox(height: 10),
+                              if (_showAppDownloadQr) ...[
+                                Text(
+                                  session.hostApkDownloadUrl,
+                                  textDirection: TextDirection.ltr,
+                                  style: const TextStyle(
+                                    color: Colors.lightBlueAccent,
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                              ],
                               Text(
-                                s.hotspotHint,
+                                _showAppDownloadQr ? s.qrAppHint : s.hotspotHint,
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: DeltaTheme.textSecondary,
                                 ),
                               ),
+
+                              // Android Host Connectivity & Share Controls
+                              if (NativeBridge.isAndroid) ...[
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    if (!session.isHostBluetoothActive)
+                                      ActionChip(
+                                        avatar: const Icon(Icons.bluetooth, size: 16, color: Colors.lightBlueAccent),
+                                        label: Text(s.btEnableBtn, style: const TextStyle(fontSize: 12)),
+                                        onPressed: () async {
+                                          final ok = await session.enableHostBluetooth();
+                                          if (!ok && context.mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(content: Text(s.btTurnOnHint)),
+                                            );
+                                          }
+                                        },
+                                      )
+                                    else
+                                      ActionChip(
+                                        avatar: const Icon(Icons.bluetooth_searching, size: 16, color: Colors.lightBlueAccent),
+                                        label: Text(s.btMakeVisibleBtn, style: const TextStyle(fontSize: 12)),
+                                        onPressed: NativeBridge.btMakeDiscoverable,
+                                      ),
+                                    ActionChip(
+                                      avatar: const Icon(Icons.share, size: 16, color: DeltaTheme.sandAccent),
+                                      label: Text(s.shareAppBtn, style: const TextStyle(fontSize: 12)),
+                                      onPressed: () => _shareApk(s),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ],
                         ),
@@ -287,17 +419,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
                     const SizedBox(height: 16),
 
                     // Ordered Players List
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '${s.playersList} (${session.connectedPlayerCount}/${config?.maxPlayers ?? 8})',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      '${s.playersList} (${session.connectedPlayerCount}/${config?.maxPlayers ?? 8})',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 8),
 
@@ -330,10 +454,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                               if (player.isHost) ...[
                                 const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                   decoration: BoxDecoration(
                                     color: DeltaTheme.sandAccent.withValues(alpha: 0.2),
                                     borderRadius: BorderRadius.circular(6),
@@ -348,6 +469,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                     ),
                                   ),
                                 ),
+                              ] else ...[
+                                const SizedBox(width: 6),
+                                Icon(
+                                  player.transport == 'bt' ? Icons.bluetooth : Icons.wifi,
+                                  size: 14,
+                                  color: player.transport == 'bt'
+                                      ? Colors.lightBlueAccent
+                                      : DeltaTheme.textSecondary,
+                                ),
                               ],
                             ],
                           ),
@@ -361,7 +491,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
                     const SizedBox(height: 16),
 
-                    // Ready Button (for every player)
                     if (me != null)
                       OutlinedButton.icon(
                         onPressed: session.toggleReady,
@@ -383,7 +512,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
                     const SizedBox(height: 12),
 
-                    // Start Button (Host only) or Waiting text (Client)
                     if (session.isHost)
                       ElevatedButton.icon(
                         onPressed: session.connectedPlayerCount >= 2

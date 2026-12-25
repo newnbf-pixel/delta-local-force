@@ -4,6 +4,7 @@ import '../core/localization.dart';
 import '../core/settings_service.dart';
 import '../core/theme.dart';
 import '../models/map_data.dart';
+import '../network/native_bridge.dart';
 import '../network/session_controller.dart';
 import 'lobby_screen.dart';
 
@@ -26,7 +27,6 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
   late final TextEditingController _roomNameController;
   String _selectedMapId = GameMap.desertOutpost.id;
   int _maxPlayers = 6;
-  int _roundMinutes = 3;
   bool _creating = false;
 
   @override
@@ -38,6 +38,8 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
           ? widget.settings.lastRoomName
           : (widget.settings.isArabic ? 'غرفة دلتا' : 'Delta Room'),
     );
+    // Proactively request Bluetooth runtime permissions on Android so BT server starts right away.
+    NativeBridge.requestBluetoothPermissions();
   }
 
   @override
@@ -70,7 +72,6 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
         roomName: roomName,
         mapId: _selectedMapId,
         maxPlayers: _maxPlayers,
-        roundDurationSec: _roundMinutes * 60,
       );
 
       if (!mounted) return;
@@ -111,8 +112,8 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
                   TextField(
                     controller: _nameController,
                     maxLength: 16,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.person, color: DeltaTheme.sandAccent),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.person, color: DeltaTheme.sandAccent),
                       counterText: '',
                     ),
                   ),
@@ -123,14 +124,13 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
                   TextField(
                     controller: _roomNameController,
                     maxLength: 24,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.meeting_room, color: DeltaTheme.sandAccent),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.meeting_room, color: DeltaTheme.sandAccent),
                       counterText: '',
                     ),
                   ),
                   const SizedBox(height: 18),
 
-                  // Map Selector
                   Text(s.selectMap, style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   for (final map in GameMap.allMaps) ...[
@@ -146,7 +146,6 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
 
                   const SizedBox(height: 8),
 
-                  // Max Players Selector (2-8)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -173,31 +172,34 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
 
                   const SizedBox(height: 8),
 
-                  // Round Duration Selector
-                  Text(s.roundDuration, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [2, 3, 5].map((m) {
-                      final selected = _roundMinutes == m;
-                      return Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: ChoiceChip(
-                            label: Center(child: Text(s.minutesLabel(m))),
-                            selected: selected,
-                            selectedColor: DeltaTheme.sandAccent,
-                            labelStyle: TextStyle(
-                              color: selected ? Colors.black : DeltaTheme.textPrimary,
+                  // Open-ended match notice (no time limit!)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: DeltaTheme.olivePrimary.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: DeltaTheme.olivePrimary.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.all_inclusive, color: DeltaTheme.sandAccent),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            s.openMatchBadge,
+                            style: const TextStyle(
+                              fontSize: 13,
                               fontWeight: FontWeight.w700,
                             ),
-                            onSelected: (_) => setState(() => _roundMinutes = m),
                           ),
                         ),
-                      );
-                    }).toList(),
+                      ],
+                    ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
 
                   ElevatedButton.icon(
                     onPressed: _creating ? null : () => _createRoom(s),

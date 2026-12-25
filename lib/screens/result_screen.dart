@@ -75,8 +75,6 @@ class _ResultScreenState extends State<ResultScreen> {
 
   String _reasonText(AppStrings s, String reason) => switch (reason) {
         'last_standing' => s.reasonLastStanding,
-        'time_kills' => s.reasonTimeHighestKills,
-        'time_hp' => s.reasonTimeHighestHp,
         'all_disconnected' => s.reasonAllDisconnected,
         _ => s.drawLabel,
       };
@@ -112,7 +110,6 @@ class _ResultScreenState extends State<ResultScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Winner Card
                     Container(
                       padding: const EdgeInsets.all(22),
                       decoration: BoxDecoration(
@@ -162,13 +159,11 @@ class _ResultScreenState extends State<ResultScreen> {
 
                     const SizedBox(height: 18),
 
-                    // Ranked Scoreboard
                     for (var i = 0; i < standings.length; i++)
                       _StandingRow(rank: i + 1, player: standings[i], s: s),
 
                     const SizedBox(height: 20),
 
-                    // Host Rematch / Back to Lobby OR Client Waiting Banner
                     if (session.isHost) ...[
                       ElevatedButton.icon(
                         onPressed: canRematch ? session.startRematch : null,

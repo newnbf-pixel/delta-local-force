@@ -16,7 +16,7 @@ class _SimPlayer {
   bool connected = true;
   bool crouching = false;
   bool hidden = false;
-  double revealTimer = 0; // Briefly reveals stealth player when firing
+  double revealTimer = 0;
   WeaponType weapon = WeaponType.pistol;
   double cooldown = 0;
   double postShotSlowTimer = 0;
@@ -89,6 +89,7 @@ class _SimProjectile {
 }
 
 /// Authoritative game simulation engine running exclusively on the Host.
+/// Open-ended Last-Man-Standing: NO time limit! Ends only when 1 alive player remains.
 class GameSimulationEngine {
   static const double playerRadius = 17.0;
   static const double baseMoveSpeed = 195.0;
@@ -96,28 +97,24 @@ class GameSimulationEngine {
   static const double countdownDuration = 3.0;
 
   final GameMap map;
-  final int roundDurationSec;
 
   int _tick = 0;
   int _nextProjectileId = 1;
   GamePhase _phase = GamePhase.lobby;
   double _countdownSec = 0;
-  double _remainingTimeSec = 0;
+  double _elapsedTimeSec = 0;
   MatchResult? _result;
 
   final Map<String, _SimPlayer> _players = {};
   final List<_SimProjectile> _projectiles = [];
   final List<CombatEvent> _pendingEvents = [];
 
-  GameSimulationEngine({
-    required this.map,
-    required this.roundDurationSec,
-  });
+  GameSimulationEngine({required this.map});
 
   GamePhase get phase => _phase;
   MatchResult? get result => _result;
 
-  /// Initializes a fresh round, distributing players onto widely spaced spawns.
+  /// Initializes a fresh open-ended round with spaced-out spawn points.
   void startMatch(List<LobbyPlayer> lobbyPlayers) {
     _tick = 0;
     _nextProjectileId = 1;
@@ -144,7 +141,7 @@ class GameSimulationEngine {
 
     _phase = GamePhase.countdown;
     _countdownSec = countdownDuration;
-    _remainingTimeSec = roundDurationSec.toDouble();
+    _elapsedTimeSec = 0;
   }
 
   void applyInput(String playerId, PlayerInput input) {
@@ -177,7 +174,6 @@ class GameSimulationEngine {
 
     if (_phase == GamePhase.countdown) {
       _countdownSec -= dt;
-      // Allow aiming and weapon switching during countdown, but lock movement/firing.
       for (final p in _players.values) {
         if (!p.alive) continue;
         p.angle = p.lastInput.aimAngle;
@@ -194,9 +190,9 @@ class GameSimulationEngine {
       return _buildSnapshot();
     }
 
-    _remainingTimeSec = math.max(0, _remainingTimeSec - dt);
+    _elapsedTimeSec += dt;
 
-    // 1. Update players: movement, hiding/crouch, timers, firing.
+    // 1. Update players
     for (final p in _players.values) {
       if (!p.alive || !p.connected) continue;
 
@@ -235,20 +231,18 @@ class GameSimulationEngine {
         p.y = resolved.$2;
       }
 
-      // Stealth check: player inside bush + crouching (or stationary inside bush).
       final inBush = map.isInsideHidingSpot(p.x, p.y);
       p.hidden = inBush && (p.crouching || mag < 0.2);
 
-      // Firing / attacking.
       if (input.firing && p.cooldown <= 0) {
         _performAttack(p);
       }
     }
 
-    // 2. Advance projectiles & check obstacle / player hits.
+    // 2. Advance projectiles & check obstacle / player hits
     _updateProjectiles(dt);
 
-    // 3. Check win conditions (last player standing or timer expiry).
+    // 3. Check open-ended Last-Man-Standing win condition (never expires on time!)
     _checkWinCondition();
 
     return _buildSnapshot();
@@ -257,7 +251,7 @@ class GameSimulationEngine {
   void _performAttack(_SimPlayer attacker) {
     final spec = WeaponSpec.of(attacker.weapon);
     attacker.cooldown = spec.cooldownSec;
-    attacker.revealTimer = 0.85; // Firing briefly reveals hidden players.
+    attacker.revealTimer = 0.85;
 
     if (spec.postShotSlowSec > 0) {
       attacker.postShotSlowTimer = spec.postShotSlowSec;
@@ -286,7 +280,6 @@ class GameSimulationEngine {
         final diff = _normalizeAngle(angleToTarget - attacker.angle).abs();
         if (diff > spec.meleeHalfAngleRad) continue;
 
-        // Solid wall between players still blocks knife swings.
         if (!map.hasLineOfSight(attacker.x, attacker.y, target.x, target.y)) {
           continue;
         }
@@ -296,7 +289,6 @@ class GameSimulationEngine {
       return;
     }
 
-    // Spawn bullet slightly in front of player barrel.
     final muzzleDist = playerRadius + 6.0;
     final startX = attacker.x + math.cos(attacker.angle) * muzzleDist;
     final startY = attacker.y + math.sin(attacker.angle) * muzzleDist;
@@ -310,7 +302,6 @@ class GameSimulationEngine {
       weaponId: attacker.weapon.id,
     ));
 
-    // If muzzle is already behind a wall, bullet stops immediately.
     if (map.firstBulletObstacleHit(attacker.x, attacker.y, startX, startY) != null) {
       return;
     }
@@ -340,10 +331,8 @@ class GameSimulationEngine {
       final nextX = proj.x + stepX;
       final nextY = proj.y + stepY;
 
-      // 1. Check solid obstacle impact first.
       final wallT = map.firstBulletObstacleHit(proj.prevX, proj.prevY, nextX, nextY);
 
-      // 2. Check closest alive enemy player along segment.
       _SimPlayer? hitPlayer;
       double bestPlayerT = wallT ?? 1.01;
 
@@ -438,7 +427,7 @@ class GameSimulationEngine {
     final alivePlayers =
         _players.values.where((p) => p.alive && p.connected).toList();
 
-    // Last player standing wins!
+    // Open-ended Last-Man-Standing: round only ends when <= 1 alive player remains!
     if (alivePlayers.length <= 1) {
       _phase = GamePhase.finished;
       final winner = alivePlayers.isNotEmpty ? alivePlayers.first : null;
@@ -448,44 +437,6 @@ class GameSimulationEngine {
         reason: winner == null
             ? 'draw'
             : (fromDisconnect ? 'all_disconnected' : 'last_standing'),
-        standings: _sortedStandings(),
-      );
-      return;
-    }
-
-    // Timer expired: winner is alive player with highest kills, tie-broken by highest HP.
-    if (_remainingTimeSec <= 0) {
-      _phase = GamePhase.finished;
-      alivePlayers.sort((a, b) {
-        final killCmp = b.kills.compareTo(a.kills);
-        if (killCmp != 0) return killCmp;
-        return b.hp.compareTo(a.hp);
-      });
-
-      final top = alivePlayers.first;
-      final second = alivePlayers[1];
-      String reason;
-      String? winnerId;
-      String? winnerName;
-
-      if (top.kills > second.kills) {
-        winnerId = top.id;
-        winnerName = top.name;
-        reason = 'time_kills';
-      } else if (top.hp > second.hp) {
-        winnerId = top.id;
-        winnerName = top.name;
-        reason = 'time_hp';
-      } else {
-        winnerId = null;
-        winnerName = null;
-        reason = 'draw';
-      }
-
-      _result = MatchResult(
-        winnerId: winnerId,
-        winnerName: winnerName,
-        reason: reason,
         standings: _sortedStandings(),
       );
     }
@@ -509,7 +460,7 @@ class GameSimulationEngine {
       tick: _tick,
       phase: _phase,
       countdownSec: _countdownSec,
-      remainingTimeSec: _remainingTimeSec,
+      elapsedTimeSec: _elapsedTimeSec,
       players: _players.values.map((p) => p.toSnapshot()).toList(),
       projectiles: _projectiles.map((p) => p.toSnapshot()).toList(),
       events: events,
@@ -527,7 +478,6 @@ class GameSimulationEngine {
     return a;
   }
 
-  /// Closest intersection fraction t in [0,1] between segment (x1,y1)->(x2,y2) and circle (cx,cy,r).
   static double? _segmentCircleHitT(
     double x1,
     double y1,

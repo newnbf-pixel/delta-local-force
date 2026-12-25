@@ -8,6 +8,7 @@ import '../core/settings_service.dart';
 import '../core/theme.dart';
 import '../models/game_models.dart';
 import '../network/ble_discovery.dart';
+import '../network/native_bridge.dart';
 import '../network/network_utils.dart';
 import '../network/protocol.dart';
 import '../network/session_controller.dart';
@@ -35,10 +36,15 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
 
   StreamSubscription<List<DiscoveredRoom>>? _udpSub;
   StreamSubscription<List<DiscoveredRoom>>? _bleSub;
+  StreamSubscription<Map<String, dynamic>>? _btDiscoverySub;
 
-  List<DiscoveredRoom> _udpRooms = [];
+  List<DiscoveredRoom> _lanRooms = [];
   List<DiscoveredRoom> _bleRooms = [];
+  final Map<String, BtDeviceInfo> _btDevices = {};
+
   bool _bleScanning = false;
+  bool _btDiscovering = false;
+  bool _rescanningLan = false;
   bool _joining = false;
   String? _errorMsg;
 
@@ -46,26 +52,57 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
   void initState() {
     super.initState();
     _udpSub = _udpScanner.roomsStream.listen((rooms) {
-      if (mounted) setState(() => _udpRooms = rooms);
+      if (mounted) setState(() => _lanRooms = rooms);
     });
     _bleSub = _bleDiscovery.roomsStream.listen((rooms) {
       if (mounted) setState(() => _bleRooms = rooms);
     });
     _udpScanner.start();
+
+    if (NativeBridge.isAndroid) {
+      _loadPairedBluetooth();
+      _btDiscoverySub = NativeBridge.btEvents.listen((event) {
+        if (event['event'] == 'device_found' && mounted) {
+          final addr = event['address'] as String? ?? '';
+          if (addr.isEmpty) return;
+          setState(() {
+            _btDevices[addr] = BtDeviceInfo(
+              name: event['name'] as String? ?? addr,
+              address: addr,
+              bonded: event['bonded'] as bool? ?? false,
+            );
+          });
+        }
+      });
+    }
+  }
+
+  Future<void> _loadPairedBluetooth() async {
+    final paired = await NativeBridge.btGetPairedDevices();
+    if (!mounted) return;
+    setState(() {
+      for (final d in paired) {
+        _btDevices[d.address] = d;
+      }
+    });
   }
 
   @override
   void dispose() {
     _udpSub?.cancel();
     _bleSub?.cancel();
+    _btDiscoverySub?.cancel();
+    if (NativeBridge.isAndroid) {
+      NativeBridge.btStopDiscovery();
+    }
     _udpScanner.dispose();
     _bleDiscovery.dispose();
     _codeController.dispose();
     super.dispose();
   }
 
-  Future<void> _connectTo({
-    required String hostIp,
+  Future<void> _connectToWifi({
+    required List<String> hostIps,
     required int port,
     String roomCode = '',
   }) async {
@@ -77,7 +114,7 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
     });
 
     final res = await widget.session.joinRoom(
-      hostIp: hostIp,
+      hostIps: hostIps,
       port: port,
       playerName: widget.settings.playerName,
       roomCode: roomCode,
@@ -101,35 +138,112 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
     );
   }
 
+  Future<void> _connectToBluetooth(BtDeviceInfo device) async {
+    if (_joining) return;
+    final s = AppStrings.of(context);
+    setState(() {
+      _joining = true;
+      _errorMsg = null;
+    });
+    await NativeBridge.btStopDiscovery();
+
+    final res = await widget.session.joinBluetoothRoom(
+      address: device.address,
+      playerName: widget.settings.playerName,
+    );
+
+    if (!mounted) return;
+    setState(() => _joining = false);
+
+    if (!res.ok) {
+      setState(() => _errorMsg = s.errorFromCode(res.errorCode ?? 'cannot_connect'));
+      return;
+    }
+
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => LobbyScreen(
+          settings: widget.settings,
+          session: widget.session,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startDirectBluetoothScan(AppStrings s) async {
+    final granted = await NativeBridge.requestBluetoothPermissions();
+    final enabled = await NativeBridge.btIsEnabled();
+    if (!granted || !enabled) {
+      if (mounted) setState(() => _errorMsg = s.btTurnOnHint);
+      return;
+    }
+    await _loadPairedBluetooth();
+    setState(() {
+      _btDiscovering = true;
+      _errorMsg = null;
+    });
+    await NativeBridge.btStartDiscovery();
+    Future.delayed(const Duration(seconds: 12), () {
+      if (mounted && _btDiscovering) {
+        NativeBridge.btStopDiscovery();
+        setState(() => _btDiscovering = false);
+      }
+    });
+  }
+
+  Future<void> _rescanLan() async {
+    setState(() {
+      _rescanningLan = true;
+      _errorMsg = null;
+    });
+    await _udpScanner.rescanNow();
+    if (mounted) setState(() => _rescanningLan = false);
+  }
+
   Future<void> _joinByCodeOrIp(AppStrings s) async {
     final raw = _codeController.text.trim();
     if (raw.isEmpty) return;
 
-    // 1. Check if user pasted a full QR URI.
+    // 1. Full QR URI
     final qr = RoomInvitePayload.tryParseQr(raw);
     if (qr != null) {
-      await _connectTo(hostIp: qr.hostIp, port: qr.port, roomCode: qr.roomCode);
+      await _connectToWifi(
+        hostIps: qr.candidateIps,
+        port: qr.port,
+        roomCode: qr.roomCode,
+      );
       return;
     }
 
-    // 2. Check if user typed an IP or IP:Port directly.
+    // 2. Direct IP or IP:Port
     final direct = NetworkUtils.tryParseHostPort(raw, defaultPort: NetMsg.defaultWsPort);
     if (direct != null) {
-      await _connectTo(hostIp: direct.$1, port: direct.$2);
+      await _connectToWifi(hostIps: [direct.$1], port: direct.$2);
       return;
     }
 
-    // 3. Match short 4-digit room code against discovered UDP or BLE rooms.
-    final allDiscovered = [..._udpRooms, ..._bleRooms];
+    // 3. Match short 4-digit room code in already-discovered LAN/BLE rooms
+    final allDiscovered = [..._lanRooms, ..._bleRooms];
     for (final room in allDiscovered) {
       if (room.roomCode.toLowerCase() == raw.toLowerCase()) {
-        await _connectTo(
-          hostIp: room.hostIp,
+        await _connectToWifi(
+          hostIps: room.candidateIps,
           port: room.port,
           roomCode: room.roomCode,
         );
         return;
       }
+    }
+
+    // 4. Smart fallback: try connecting to Hotspot gateways with this room code!
+    final gateways = await NetworkUtils.getGatewayCandidates();
+    if (gateways.isNotEmpty) {
+      await _connectToWifi(
+        hostIps: gateways,
+        port: NetMsg.defaultWsPort,
+        roomCode: raw,
+      );
+      return;
     }
 
     setState(() => _errorMsg = s.codeNotFound);
@@ -146,8 +260,8 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
       setState(() => _errorMsg = s.invalidQr);
       return;
     }
-    await _connectTo(
-      hostIp: invite.hostIp,
+    await _connectToWifi(
+      hostIps: invite.candidateIps,
       port: invite.port,
       roomCode: invite.roomCode,
     );
@@ -159,12 +273,10 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
       if (mounted) setState(() => _bleScanning = false);
       return;
     }
-
     setState(() {
       _bleScanning = true;
       _errorMsg = null;
     });
-
     final started = await _bleDiscovery.startScan();
     if (!mounted) return;
     if (!started) {
@@ -174,31 +286,28 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
       });
       return;
     }
-
-    // Automatically turn off indicator after scan timeout.
     Future.delayed(const Duration(seconds: 8), () {
-      if (mounted && _bleScanning) {
-        setState(() => _bleScanning = false);
-      }
+      if (mounted && _bleScanning) setState(() => _bleScanning = false);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
+    final btList = _btDevices.values.toList()
+      ..sort((a, b) => (b.bonded ? 1 : 0).compareTo(a.bonded ? 1 : 0));
 
     return Scaffold(
       appBar: AppBar(title: Text(s.joinRoomTitle)),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(18),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
+              constraints: const BoxConstraints(maxWidth: 540),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Error Banner
                   if (_errorMsg != null) ...[
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -226,16 +335,16 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                     const SizedBox(height: 14),
                   ],
 
-                  // Big QR Scan Button
+                  // 1. Scan QR
                   ElevatedButton.icon(
                     onPressed: _joining ? null : () => _openQrScanner(s),
                     icon: const Icon(Icons.qr_code_scanner, size: 26),
                     label: Text(s.scanQrBtn),
                   ),
 
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
 
-                  // Room Code or Direct IP:Port input
+                  // 2. Room Code or Direct IP
                   Text(s.roomCodeOrIp, style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   Row(
@@ -257,7 +366,7 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                         child: ElevatedButton(
                           onPressed: _joining ? null : () => _joinByCodeOrIp(s),
                           style: ElevatedButton.styleFrom(
-                            minimumSize: const Size(100, 52),
+                            minimumSize: const Size(94, 52),
                           ),
                           child: _joining
                               ? const SizedBox(
@@ -271,39 +380,140 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                     ],
                   ),
 
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 20),
 
-                  // Auto-discovered Wi-Fi / Hotspot rooms (UDP Broadcast)
+                  // 3. Auto-discovered LAN / Hotspot Rooms (UDP + Direct HTTP /info Scanner)
                   Row(
                     children: [
                       const Icon(Icons.wifi, color: DeltaTheme.sandAccent, size: 20),
                       const SizedBox(width: 8),
-                      Text(
-                        s.nearbyRoomsWifi,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                      Expanded(
+                        child: Text(
+                          s.nearbyRoomsWifi,
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _rescanningLan ? null : _rescanLan,
+                        icon: _rescanningLan
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.refresh, size: 18),
+                        label: Text(s.rescanBtn),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  if (_udpRooms.isEmpty)
+                  if (_lanRooms.isEmpty)
                     Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(14),
                         child: Text(
                           s.noNearbyRooms,
                           style: const TextStyle(
                             color: DeltaTheme.textSecondary,
-                            height: 1.4,
+                            fontSize: 13,
+                            height: 1.45,
                           ),
                         ),
                       ),
                     )
                   else
-                    for (final room in _udpRooms) _buildRoomTile(room, s),
+                    for (final room in _lanRooms) _buildRoomTile(room, s),
 
-                  const SizedBox(height: 20),
+                  // 4. Direct Android Bluetooth Classic RFCOMM Multiplayer (NO Wi-Fi NEEDED!)
+                  if (NativeBridge.isAndroid) ...[
+                    const SizedBox(height: 18),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.bluetooth_connected,
+                                  color: Colors.lightBlueAccent,
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    s.btDirectTitle,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              s.btDirectDesc,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: DeltaTheme.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: _joining ? null : () => _startDirectBluetoothScan(s),
+                              icon: _btDiscovering
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.bluetooth_searching, color: Colors.lightBlueAccent),
+                              label: Text(s.btScanDevicesBtn),
+                            ),
+                            const SizedBox(height: 10),
+                            if (btList.isEmpty)
+                              Text(
+                                s.btNoDevices,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: DeltaTheme.textSecondary,
+                                ),
+                              )
+                            else
+                              for (final dev in btList)
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: CircleAvatar(
+                                    backgroundColor: Colors.lightBlueAccent.withValues(alpha: 0.2),
+                                    child: const Icon(Icons.phone_android, color: Colors.lightBlueAccent),
+                                  ),
+                                  title: Text(
+                                    dev.name,
+                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                  subtitle: Text(
+                                    '${dev.address}${dev.bonded ? " • ${s.btPairedLabel}" : ""}',
+                                    textDirection: TextDirection.ltr,
+                                    style: const TextStyle(fontSize: 11, color: DeltaTheme.textSecondary),
+                                  ),
+                                  trailing: ElevatedButton(
+                                    onPressed: _joining ? null : () => _connectToBluetooth(dev),
+                                    style: ElevatedButton.styleFrom(
+                                      minimumSize: const Size(76, 36),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    ),
+                                    child: Text(s.btConnectBtn, style: const TextStyle(fontSize: 12.5)),
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
 
-                  // Companion BLE Discovery Section
+                  // 5. Companion BLE Discovery (Cross-Platform note)
+                  const SizedBox(height: 16),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(14),
@@ -312,15 +522,12 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.bluetooth, color: Colors.lightBlueAccent, size: 20),
+                              const Icon(Icons.bluetooth, color: DeltaTheme.textSecondary, size: 19),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   s.bleSectionTitle,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 14,
-                                  ),
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                                 ),
                               ),
                               TextButton(
@@ -334,11 +541,10 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
                             style: const TextStyle(
                               fontSize: 12,
                               color: DeltaTheme.textSecondary,
-                              height: 1.35,
                             ),
                           ),
                           if (_bleRooms.isNotEmpty) ...[
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 8),
                             for (final room in _bleRooms) _buildRoomTile(room, s),
                           ],
                         ],
@@ -379,15 +585,15 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
         ),
         trailing: ElevatedButton(
           onPressed: canJoin
-              ? () => _connectTo(
-                    hostIp: room.hostIp,
+              ? () => _connectToWifi(
+                    hostIps: room.candidateIps,
                     port: room.port,
                     roomCode: room.roomCode,
                   )
               : null,
           style: ElevatedButton.styleFrom(
-            minimumSize: const Size(78, 38),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            minimumSize: const Size(74, 38),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
           ),
           child: Text(s.joinBtn, style: const TextStyle(fontSize: 13)),
         ),

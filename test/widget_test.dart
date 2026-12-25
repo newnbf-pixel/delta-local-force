@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:delta_local_force/core/settings_service.dart';
@@ -13,24 +15,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  group('Map Geometry & LOS', () {
+  group('Map Geometry & Multi-IP QR', () {
     test('solid wall blocks line of sight and bullets, bush acts as hiding spot', () {
       const map = GameMap.desertOutpost;
-      // Central wall at x:470..580, y:290..316 blocks vertical ray from (520,250) to (520,360)
       expect(map.hasLineOfSight(520, 250, 520, 360), isFalse);
       expect(map.firstBulletObstacleHit(520, 250, 520, 360), isNotNull);
-
-      // Clear corridor in middle gap x=600 between 250 and 350
       expect(map.hasLineOfSight(600, 250, 600, 350), isTrue);
-
-      // Bush at (260, 225, 90x78) is a hiding spot
       expect(map.isInsideHidingSpot(300, 260), isTrue);
       expect(map.isInsideHidingSpot(90, 90), isFalse);
     });
 
-    test('QR invite payload round-trips cleanly', () {
+    test('multi-IP QR invite payload round-trips all candidate IPs cleanly', () {
       const invite = RoomInvitePayload(
         hostIp: '192.168.43.1',
+        allIps: ['192.168.43.1', '192.168.1.55'],
         port: 45454,
         roomCode: '4821',
         roomName: 'غرفة دلتا',
@@ -39,15 +37,15 @@ void main() {
       final parsed = RoomInvitePayload.tryParseQr(qr);
       expect(parsed, isNotNull);
       expect(parsed!.hostIp, '192.168.43.1');
+      expect(parsed.candidateIps, containsAll(['192.168.43.1', '192.168.1.55']));
       expect(parsed.port, 45454);
       expect(parsed.roomCode, '4821');
       expect(parsed.roomName, 'غرفة دلتا');
     });
   });
 
-  group('Authoritative Simulation Engine', () {
-    test('countdown transitions to playing, sniper eliminates opponent, last standing wins', () {
-      // Custom open test map with two players facing each other
+  group('Open-Ended Authoritative Simulation Engine (No Time Limit)', () {
+    test('match stays open indefinitely while 2+ players are alive, ends only on last standing', () {
       const openMap = GameMap(
         id: 'test_open',
         width: 800,
@@ -66,7 +64,7 @@ void main() {
         ],
       );
 
-      final sim = GameSimulationEngine(map: openMap, roundDurationSec: 120);
+      final sim = GameSimulationEngine(map: openMap);
       sim.startMatch(const [
         LobbyPlayer(id: 'p1', name: 'Alpha', isHost: true, ready: true, connected: true, colorIndex: 0),
         LobbyPlayer(id: 'p2', name: 'Bravo', isHost: false, ready: true, connected: true, colorIndex: 1),
@@ -80,13 +78,18 @@ void main() {
       }
       expect(sim.phase, GamePhase.playing);
 
-      // P1 aims right (angle 0) with Sniper (65 dmg -> 2 hits kill 100 HP)
+      // Simulate 15 full minutes (900 seconds) with no combat — MUST remain playing!
+      for (var i = 0; i < 900; i++) {
+        sim.step(1.0);
+      }
+      expect(sim.phase, GamePhase.playing);
+
+      // Now P1 fires Sniper (65 dmg -> 2 hits eliminate P2)
       sim.applyInput(
         'p1',
         const PlayerInput(aimAngle: 0, firing: true, weapon: WeaponType.sniper),
       );
 
-      // Step enough time for 2 sniper shots (cooldown 1.55s) + bullet travel
       WorldSnapshot? lastSnap;
       for (var i = 0; i < 60; i++) {
         lastSnap = sim.step(0.05);
@@ -99,7 +102,7 @@ void main() {
     });
 
     test('disconnecting opponent ends round and awards win to survivor', () {
-      final sim = GameSimulationEngine(map: GameMap.desertOutpost, roundDurationSec: 120);
+      final sim = GameSimulationEngine(map: GameMap.desertOutpost);
       sim.startMatch(const [
         LobbyPlayer(id: 'p1', name: 'Alpha', isHost: true, ready: true, connected: true, colorIndex: 0),
         LobbyPlayer(id: 'p2', name: 'Bravo', isHost: false, ready: true, connected: true, colorIndex: 1),
@@ -114,20 +117,36 @@ void main() {
     });
   });
 
-  group('Local WebSocket Host & Client Integration', () {
-    test('client joins host, toggles ready, room enforces maxPlayers, and starts match', () async {
+  group('Local Multi-IP WebSocket & /info Discovery Integration', () {
+    test('multi-IP parallel race connects even with invalid candidate IP, /info responds, maxPlayers enforced', () async {
       final server = HostGameServer(
         config: const RoomConfig(
           roomName: 'Test Room',
           roomCode: '7777',
           mapId: 'desert_outpost',
           maxPlayers: 2,
-          roundDurationSec: 60,
         ),
         hostPlayerName: 'HostUser',
       );
       await server.start(preferredPort: 0);
 
+      // Verify /info JSON endpoint used by LAN/Hotspot scanner (bypass Flutter test HttpOverrides)
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      try {
+        final httpClient = HttpClient();
+        final req = await httpClient.getUrl(Uri.parse('http://127.0.0.1:${server.port}/info'));
+        final resp = await req.close();
+        expect(resp.statusCode, 200);
+        final body = jsonDecode(await resp.transform(utf8.decoder).join()) as Map<String, dynamic>;
+        expect(body['game'], 'Delta Local Force');
+        expect(body['code'], '7777');
+        httpClient.close(force: true);
+      } finally {
+        HttpOverrides.global = prevOverrides;
+      }
+
+      // Multi-IP parallel race: put an unreachable IP first and valid 127.0.0.1 second!
       final client1SnapCompleter = Completer<WorldSnapshot>();
       final client1 = GameClient(
         onSnapshot: (snap) {
@@ -137,8 +156,8 @@ void main() {
         },
       );
 
-      final join1 = await client1.connect(
-        hostIp: '127.0.0.1',
+      final join1 = await client1.connectMultiIp(
+        hostIps: ['192.0.2.99', '127.0.0.1'],
         port: server.port,
         playerName: 'Guest1',
         roomCode: '7777',
@@ -146,7 +165,7 @@ void main() {
       expect(join1.ok, isTrue);
       expect(server.players.length, 2);
 
-      // Third player should be rejected because maxPlayers == 2
+      // Third player rejected when room is full
       final client2 = GameClient();
       final join2 = await client2.connect(
         hostIp: '127.0.0.1',
@@ -157,14 +176,12 @@ void main() {
       expect(join2.ok, isFalse);
       expect(join2.errorCode, 'room_full');
 
-      // Client 1 toggles ready and Host starts match
+      // Ready & Start
       client1.sendReady(true);
       await Future.delayed(const Duration(milliseconds: 80));
       expect(server.players.every((p) => p.ready), isTrue);
 
-      final started = server.startMatch();
-      expect(started, isTrue);
-
+      expect(server.startMatch(), isTrue);
       final receivedSnap = await client1SnapCompleter.future.timeout(const Duration(seconds: 3));
       expect(receivedSnap.players.length, 2);
       expect(receivedSnap.phase, GamePhase.countdown);

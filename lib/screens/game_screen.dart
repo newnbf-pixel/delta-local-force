@@ -45,7 +45,6 @@ class _GameScreenState extends State<GameScreen> {
     _flameGame = DeltaFlameGame(session: widget.session);
     widget.session.addListener(_onSessionUpdated);
 
-    // Send continuous local input stream at 20 Hz.
     _inputPump = Timer.periodic(
       const Duration(milliseconds: 50),
       (_) => _pushInput(),
@@ -109,13 +108,6 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {});
   }
 
-  String _formatTime(double seconds) {
-    final s = seconds.ceil().clamp(0, 3600);
-    final mins = s ~/ 60;
-    final rem = s % 60;
-    return '${mins.toString().padLeft(2, '0')}:${rem.toString().padLeft(2, '0')}';
-  }
-
   Future<void> _confirmLeave(AppStrings s) async {
     await widget.session.leaveSession();
     if (mounted) {
@@ -149,12 +141,11 @@ class _GameScreenState extends State<GameScreen> {
         backgroundColor: DeltaTheme.bgDark,
         body: Stack(
           children: [
-            // Fullscreen Flame 2D Arena
             Positioned.fill(
               child: GameWidget(game: _flameGame),
             ),
 
-            // Top Compact HUD Bar
+            // Top Compact HUD Bar (Open-ended match — no countdown timer!)
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -163,7 +154,6 @@ class _GameScreenState extends State<GameScreen> {
                   children: [
                     Row(
                       children: [
-                        // HP Bar Pill
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
@@ -201,7 +191,7 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                         const SizedBox(width: 8),
 
-                        // Timer & Alive Pill
+                        // Open Mode + Alive + Kills Pill
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
@@ -212,17 +202,8 @@ class _GameScreenState extends State<GameScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.timer, color: DeltaTheme.sandAccent, size: 15),
-                              const SizedBox(width: 4),
-                              Text(
-                                _formatTime(snap?.remainingTimeSec ?? 180),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12,
-                                  fontFamily: 'monospace',
-                                ),
-                              ),
-                              const SizedBox(width: 10),
+                              const Icon(Icons.all_inclusive, color: DeltaTheme.sandAccent, size: 15),
+                              const SizedBox(width: 8),
                               const Icon(Icons.groups, color: DeltaTheme.success, size: 15),
                               const SizedBox(width: 4),
                               Text(
@@ -242,7 +223,6 @@ class _GameScreenState extends State<GameScreen> {
 
                         const Spacer(),
 
-                        // Exit Button
                         IconButton(
                           onPressed: () => _confirmLeave(s),
                           style: IconButton.styleFrom(
@@ -253,7 +233,6 @@ class _GameScreenState extends State<GameScreen> {
                       ],
                     ),
 
-                    // Kill / Disconnect Feed
                     if (feed.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       for (final entry in feed.take(3))
@@ -286,7 +265,6 @@ class _GameScreenState extends State<GameScreen> {
               ),
             ),
 
-            // 3-2-1 Countdown Overlay
             if (snap != null && snap.phase == GamePhase.countdown)
               Center(
                 child: Container(
@@ -323,7 +301,6 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
 
-            // Eliminated Spectator Banner OR Touch Controls
             if (!isAlive)
               Align(
                 alignment: Alignment.bottomCenter,

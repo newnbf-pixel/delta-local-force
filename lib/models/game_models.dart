@@ -19,14 +19,12 @@ class RoomConfig {
   final String roomCode;
   final String mapId;
   final int maxPlayers;
-  final int roundDurationSec;
 
   const RoomConfig({
     required this.roomName,
     required this.roomCode,
     required this.mapId,
     required this.maxPlayers,
-    this.roundDurationSec = 180,
   });
 
   Map<String, dynamic> toJson() => {
@@ -34,7 +32,6 @@ class RoomConfig {
         'roomCode': roomCode,
         'mapId': mapId,
         'maxPlayers': maxPlayers,
-        'roundDurationSec': roundDurationSec,
       };
 
   factory RoomConfig.fromJson(Map<String, dynamic> json) => RoomConfig(
@@ -42,7 +39,6 @@ class RoomConfig {
         roomCode: json['roomCode'] as String? ?? '0000',
         mapId: json['mapId'] as String? ?? 'desert_outpost',
         maxPlayers: (json['maxPlayers'] as num?)?.toInt() ?? 8,
-        roundDurationSec: (json['roundDurationSec'] as num?)?.toInt() ?? 180,
       );
 }
 
@@ -53,6 +49,7 @@ class LobbyPlayer {
   final bool ready;
   final bool connected;
   final int colorIndex;
+  final String transport; // 'host', 'wifi', 'bt'
 
   const LobbyPlayer({
     required this.id,
@@ -61,12 +58,14 @@ class LobbyPlayer {
     required this.ready,
     required this.connected,
     required this.colorIndex,
+    this.transport = 'wifi',
   });
 
   LobbyPlayer copyWith({
     String? name,
     bool? ready,
     bool? connected,
+    String? transport,
   }) =>
       LobbyPlayer(
         id: id,
@@ -75,6 +74,7 @@ class LobbyPlayer {
         ready: ready ?? this.ready,
         connected: connected ?? this.connected,
         colorIndex: colorIndex,
+        transport: transport ?? this.transport,
       );
 
   Map<String, dynamic> toJson() => {
@@ -84,6 +84,7 @@ class LobbyPlayer {
         'ready': ready,
         'connected': connected,
         'colorIndex': colorIndex,
+        'tr': transport,
       };
 
   factory LobbyPlayer.fromJson(Map<String, dynamic> json) => LobbyPlayer(
@@ -93,6 +94,7 @@ class LobbyPlayer {
         ready: json['ready'] as bool? ?? false,
         connected: json['connected'] as bool? ?? true,
         colorIndex: (json['colorIndex'] as num?)?.toInt() ?? 0,
+        transport: json['tr'] as String? ?? 'wifi',
       );
 }
 
@@ -291,7 +293,7 @@ class CombatEvent {
 class MatchResult {
   final String? winnerId;
   final String? winnerName;
-  final String reason; // last_standing, time_kills, time_hp, all_disconnected, draw
+  final String reason; // last_standing, all_disconnected, draw
   final List<PlayerSnapshot> standings;
 
   const MatchResult({
@@ -322,7 +324,7 @@ class WorldSnapshot {
   final int tick;
   final GamePhase phase;
   final double countdownSec;
-  final double remainingTimeSec;
+  final double elapsedTimeSec;
   final List<PlayerSnapshot> players;
   final List<ProjectileSnapshot> projectiles;
   final List<CombatEvent> events;
@@ -332,7 +334,7 @@ class WorldSnapshot {
     required this.tick,
     required this.phase,
     required this.countdownSec,
-    required this.remainingTimeSec,
+    required this.elapsedTimeSec,
     required this.players,
     required this.projectiles,
     required this.events,
@@ -343,7 +345,7 @@ class WorldSnapshot {
         'tk': tick,
         'ph': phase.name,
         'cd': double.parse(countdownSec.toStringAsFixed(2)),
-        'rt': double.parse(remainingTimeSec.toStringAsFixed(1)),
+        'et': double.parse(elapsedTimeSec.toStringAsFixed(1)),
         'pl': players.map((p) => p.toJson()).toList(),
         'pr': projectiles.map((p) => p.toJson()).toList(),
         'ev': events.map((e) => e.toJson()).toList(),
@@ -354,7 +356,7 @@ class WorldSnapshot {
         tick: (json['tk'] as num?)?.toInt() ?? 0,
         phase: GamePhase.fromName(json['ph'] as String?),
         countdownSec: (json['cd'] as num?)?.toDouble() ?? 0,
-        remainingTimeSec: (json['rt'] as num?)?.toDouble() ?? 0,
+        elapsedTimeSec: (json['et'] as num?)?.toDouble() ?? 0,
         players: (json['pl'] as List<dynamic>? ?? [])
             .map((e) => PlayerSnapshot.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
@@ -370,26 +372,35 @@ class WorldSnapshot {
       );
 }
 
-/// QR payload & room invitation URI codec.
+/// QR payload & room invitation URI codec (supports multiple Host candidate IPs!).
 class RoomInvitePayload {
   final String hostIp;
+  final List<String> allIps;
   final int port;
   final String roomCode;
   final String roomName;
 
   const RoomInvitePayload({
     required this.hostIp,
+    this.allIps = const [],
     required this.port,
     required this.roomCode,
     required this.roomName,
   });
 
+  List<String> get candidateIps {
+    final set = <String>{if (hostIp.isNotEmpty) hostIp, ...allIps};
+    return set.where((ip) => ip.isNotEmpty).toList();
+  }
+
   String toQrString() {
+    final ips = candidateIps;
     final uri = Uri(
       scheme: 'dlf',
       host: 'join',
       queryParameters: {
         'ip': hostIp,
+        if (ips.length > 1) 'ips': ips.join(','),
         'port': '$port',
         'code': roomCode,
         'name': roomName,
@@ -404,12 +415,19 @@ class RoomInvitePayload {
     final uri = Uri.tryParse(trimmed);
     if (uri == null || uri.scheme != 'dlf') return null;
     final ip = uri.queryParameters['ip'];
+    final ipsRaw = uri.queryParameters['ips'] ?? '';
     final port = int.tryParse(uri.queryParameters['port'] ?? '');
     final code = uri.queryParameters['code'] ?? '';
     final name = uri.queryParameters['name'] ?? 'Delta Room';
     if (ip == null || ip.isEmpty || port == null || port <= 0) return null;
+    final extraIps = ipsRaw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
     return RoomInvitePayload(
       hostIp: ip,
+      allIps: {ip, ...extraIps}.toList(),
       port: port,
       roomCode: code,
       roomName: name,
@@ -419,6 +437,7 @@ class RoomInvitePayload {
 
 class DiscoveredRoom {
   final String hostIp;
+  final List<String> allIps;
   final int port;
   final String roomCode;
   final String roomName;
@@ -426,11 +445,12 @@ class DiscoveredRoom {
   final int playerCount;
   final int maxPlayers;
   final GamePhase phase;
-  final String source; // 'udp' or 'ble'
+  final String source; // 'udp', 'lan', or 'ble'
   final DateTime lastSeen;
 
   const DiscoveredRoom({
     required this.hostIp,
+    this.allIps = const [],
     required this.port,
     required this.roomCode,
     required this.roomName,
@@ -442,5 +462,6 @@ class DiscoveredRoom {
     required this.lastSeen,
   });
 
-  String get key => '$hostIp:$port:$roomCode';
+  List<String> get candidateIps => {hostIp, ...allIps}.where((e) => e.isNotEmpty).toList();
+  String get key => '$roomCode:$port';
 }

@@ -1,21 +1,73 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import '../models/game_models.dart';
 import '../models/map_data.dart';
 import 'game_simulation.dart';
+import 'native_bridge.dart';
 import 'network_utils.dart';
 import 'protocol.dart';
 import 'udp_discovery.dart';
 
-class _ClientConn {
-  final String playerId;
-  final WebSocket socket;
-
-  _ClientConn({required this.playerId, required this.socket});
+abstract class _RemoteTransport {
+  String get transportLabel; // 'wifi' or 'bt'
+  void send(String text);
+  Future<void> close();
 }
 
-/// Authoritative local WebSocket host server (runs on Host's phone, zero internet).
+class _WsTransport implements _RemoteTransport {
+  final WebSocket socket;
+  _WsTransport(this.socket);
+
+  @override
+  String get transportLabel => 'wifi';
+
+  @override
+  void send(String text) {
+    try {
+      if (socket.readyState == WebSocket.open) {
+        socket.add(text);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> close() async {
+    try {
+      await socket.close();
+    } catch (_) {}
+  }
+}
+
+class _BtTransport implements _RemoteTransport {
+  final String connId;
+  _BtTransport(this.connId);
+
+  @override
+  String get transportLabel => 'bt';
+
+  @override
+  void send(String text) {
+    NativeBridge.btSendToClient(connId, text);
+  }
+
+  @override
+  Future<void> close() async {
+    await NativeBridge.btDisconnectClient(connId);
+  }
+}
+
+class _ClientConn {
+  final String playerId;
+  final _RemoteTransport transport;
+
+  _ClientConn({required this.playerId, required this.transport});
+}
+
+/// Authoritative local game server supporting BOTH:
+/// 1) Wi-Fi / Mobile Hotspot WebSocket (Android + iOS) + UDP/HTTP discovery + Offline APK download page
+/// 2) Native Android Bluetooth Classic RFCOMM (Android-to-Android with ZERO Wi-Fi or Hotspot!)
 class HostGameServer {
   final RoomConfig config;
   final String hostPlayerName;
@@ -23,13 +75,18 @@ class HostGameServer {
   HttpServer? _httpServer;
   final UdpRoomBroadcaster _udpBroadcaster = UdpRoomBroadcaster();
   final Map<String, _ClientConn> _clients = {};
+  final Map<String, String> _btConnToPlayerId = {};
   final List<LobbyPlayer> _players = [];
+
+  StreamSubscription<Map<String, dynamic>>? _btSub;
+  bool _btServerActive = false;
+  String? _apkFilePath;
 
   GameSimulationEngine? _sim;
   Timer? _tickTimer;
   WorldSnapshot? _latestSnapshot;
 
-  String _hostIp = '127.0.0.1';
+  List<String> _hostIps = ['127.0.0.1'];
   int _port = NetMsg.defaultWsPort;
   int _nextPlayerNum = 2;
   GamePhase _phase = GamePhase.lobby;
@@ -45,24 +102,31 @@ class HostGameServer {
   });
 
   String get hostPlayerId => 'p1';
-  String get hostIp => _hostIp;
+  String get hostIp => _hostIps.isNotEmpty ? _hostIps.first : '127.0.0.1';
+  List<String> get hostIps => List.unmodifiable(_hostIps);
   int get port => _port;
   GamePhase get phase => _phase;
   List<LobbyPlayer> get players => List.unmodifiable(_players);
   WorldSnapshot? get latestSnapshot => _latestSnapshot;
   bool get isUdpBroadcasting => _udpBroadcaster.isActive;
+  bool get isBluetoothServerActive => _btServerActive;
+  bool get canServeApk => _apkFilePath != null && _apkFilePath!.isNotEmpty;
+  String get apkDownloadUrl => 'http://$hostIp:$_port/';
 
   RoomInvitePayload get invitePayload => RoomInvitePayload(
-        hostIp: _hostIp,
+        hostIp: hostIp,
+        allIps: _hostIps,
         port: _port,
         roomCode: config.roomCode,
         roomName: config.roomName,
       );
 
   Future<void> start({int preferredPort = NetMsg.defaultWsPort}) async {
-    _hostIp = await NetworkUtils.getLocalIpv4();
+    await NativeBridge.prepareLocalNetwork(bindWifi: false);
+    _hostIps = await NetworkUtils.getCandidateLocalIpv4s();
+    _apkFilePath = await NativeBridge.getInstalledApkPath();
 
-    // Try preferred port first; fall back to an ephemeral port if busy.
+    // Bind on ANY IPv4 interface so Wi-Fi, Hotspot (ap0/swlan0), and USB tether all accept connections!
     try {
       _httpServer = await HttpServer.bind(InternetAddress.anyIPv4, preferredPort);
     } catch (_) {
@@ -79,13 +143,16 @@ class HostGameServer {
         ready: true,
         connected: true,
         colorIndex: 0,
+        transport: 'host',
       ));
 
     _httpServer!.listen(_handleHttpRequest);
 
+    // Start UDP broadcast + active discovery responder
     await _udpBroadcaster.start(
       payloadBuilder: () => {
-        'ip': _hostIp,
+        'ip': hostIp,
+        'ips': _hostIps,
         'port': _port,
         'code': config.roomCode,
         'name': config.roomName,
@@ -96,14 +163,64 @@ class HostGameServer {
       },
     );
 
+    // Start Native Android Bluetooth Classic RFCOMM Server in parallel (no-op on iOS/tests)
+    await _startBluetoothServer();
+
     _notifyLobby();
   }
 
+  /// Refreshes local IPs (useful if Host turned on Hotspot after entering the Lobby!).
+  Future<void> refreshLocalIps() async {
+    _hostIps = await NetworkUtils.getCandidateLocalIpv4s();
+    _notifyLobby();
+  }
+
+  /// Enables or retries Android Bluetooth RFCOMM server after permissions/BT are turned on.
+  Future<bool> enableBluetoothServer() async {
+    await NativeBridge.requestBluetoothPermissions();
+    final ok = await _startBluetoothServer();
+    _notifyLobby();
+    return ok;
+  }
+
+  Future<bool> _startBluetoothServer() async {
+    if (!NativeBridge.isAndroid) return false;
+    await _btSub?.cancel();
+    _btSub = null;
+
+    final ok = await NativeBridge.btStartServer();
+    _btServerActive = ok;
+    if (!ok) return false;
+
+    _btSub = NativeBridge.btEvents.listen((event) {
+      final type = event['event'] as String?;
+      final connId = event['connId'] as String?;
+      if (connId == null) return;
+
+      switch (type) {
+        case 'client_message':
+          final raw = event['data'] as String?;
+          if (raw != null) {
+            _handleIncomingMessage(_BtTransport(connId), raw, btConnId: connId);
+          }
+          break;
+        case 'client_disconnected':
+          final playerId = _btConnToPlayerId.remove(connId);
+          _handleDisconnect(playerId);
+          break;
+      }
+    });
+    return true;
+  }
+
   Future<void> _handleHttpRequest(HttpRequest request) async {
-    if (request.uri.path == '/ws' && WebSocketTransformer.isUpgradeRequest(request)) {
+    final path = request.uri.path;
+
+    // 1. Game WebSocket endpoint
+    if (path == '/ws' && WebSocketTransformer.isUpgradeRequest(request)) {
       try {
         final ws = await WebSocketTransformer.upgrade(request);
-        _attachSocket(ws);
+        _attachWebSocket(ws);
       } catch (_) {
         request.response.statusCode = HttpStatus.internalServerError;
         await request.response.close();
@@ -111,45 +228,92 @@ class HostGameServer {
       return;
     }
 
-    // Simple health endpoint for quick local verification.
+    // 2. Room discovery JSON endpoint (/info) — used by LanTcpRoomScanner when UDP is blocked!
+    if (path == '/info') {
+      final info = jsonEncode({
+        'game': 'Delta Local Force',
+        'ip': hostIp,
+        'ips': _hostIps,
+        'port': _port,
+        'code': config.roomCode,
+        'name': config.roomName,
+        'mapId': config.mapId,
+        'players': _players.where((p) => p.connected).length,
+        'maxPlayers': config.maxPlayers,
+        'phase': _phase.name,
+      });
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentType = ContentType.json
+        ..write(info);
+      await request.response.close();
+      return;
+    }
+
+    // 3. Offline APK file download (/download.apk) — shares Host's installed app over Hotspot!
+    if (path == '/download.apk' && _apkFilePath != null) {
+      final file = File(_apkFilePath!);
+      if (await file.exists()) {
+        final len = await file.length();
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType('application', 'vnd.android.package-archive')
+          ..headers.set('Content-Disposition', 'attachment; filename="DeltaLocalForce.apk"')
+          ..headers.contentLength = len;
+        await request.response.addStream(file.openRead());
+        await request.response.close();
+        return;
+      }
+    }
+
+    // 4. Clean Arabic/English offline web download page at root (http://<HOST_IP>:45454/)
+    final hasApk = _apkFilePath != null && await File(_apkFilePath!).exists();
+    final html = '''
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delta Local Force</title>
+<style>
+  body { background:#0e1310; color:#f0f4ee; font-family:sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:20px; box-sizing:border-box; }
+  .card { background:#18211b; border:1px solid #304035; border-radius:18px; padding:28px; max-width:420px; width:100%; text-align:center; }
+  h1 { color:#d9a441; margin:0 0 8px; }
+  p { color:#9fb0a3; line-height:1.6; }
+  .code { font-size:28px; font-weight:900; letter-spacing:4px; color:#d9a441; margin:12px 0; }
+  a.btn { display:block; background:#d9a441; color:#121612; text-decoration:none; font-weight:800; font-size:18px; padding:16px; border-radius:12px; margin-top:18px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Delta Local Force</h1>
+    <p>غرفة اللعب المحلية جاهزة بدون إنترنت</p>
+    <div class="code">#${config.roomCode}</div>
+    ${hasApk ? '<a class="btn" href="/download.apk">تحميل لعبة Delta Local Force (APK)</a><p style="font-size:13px;margin-top:14px;">بعد التحميل ثبّت التطبيق ثم امسح رمز الغرفة للانضمام فورًا.</p>' : '<p>افتح التطبيق وأدخل رمز الغرفة أو امسح رمز QR للانضمام.</p>'}
+  </div>
+</body>
+</html>
+''';
     request.response
       ..statusCode = HttpStatus.ok
-      ..headers.contentType = ContentType.json
-      ..write('{"game":"Delta Local Force","code":"${config.roomCode}"}');
+      ..headers.contentType = ContentType.html
+      ..write(html);
     await request.response.close();
   }
 
-  void _attachSocket(WebSocket ws) {
+  void _attachWebSocket(WebSocket ws) {
+    final transport = _WsTransport(ws);
     String? assignedPlayerId;
 
     ws.listen(
       (raw) {
-        final decoded = NetMsg.tryDecode(raw);
-        if (decoded == null) return;
-        final (type, data) = decoded;
-
-        if (type == NetMsg.join) {
-          if (assignedPlayerId != null) return;
-          assignedPlayerId = _handleJoin(ws, data);
-          return;
-        }
-
-        if (assignedPlayerId == null) return;
-
-        switch (type) {
-          case NetMsg.setReady:
-            final ready = data['ready'] as bool? ?? false;
-            setPlayerReady(assignedPlayerId!, ready);
-            break;
-          case NetMsg.input:
-            if (_sim != null) {
-              _sim!.applyInput(assignedPlayerId!, PlayerInput.fromJson(data));
-            }
-            break;
-          case NetMsg.ping:
-            _sendRaw(ws, NetMsg.encode(NetMsg.pong, {'t': data['t']}));
-            break;
-        }
+        if (raw is! String) return;
+        final pid = _handleIncomingMessage(
+          transport,
+          raw,
+          knownPlayerId: assignedPlayerId,
+        );
+        if (pid != null) assignedPlayerId = pid;
       },
       onDone: () => _handleDisconnect(assignedPlayerId),
       onError: (_) => _handleDisconnect(assignedPlayerId),
@@ -157,24 +321,64 @@ class HostGameServer {
     );
   }
 
-  String? _handleJoin(WebSocket ws, Map<String, dynamic> data) {
+  String? _handleIncomingMessage(
+    _RemoteTransport transport,
+    String raw, {
+    String? knownPlayerId,
+    String? btConnId,
+  }) {
+    final decoded = NetMsg.tryDecode(raw);
+    if (decoded == null) return knownPlayerId;
+    final (type, data) = decoded;
+
+    final existingPid = knownPlayerId ?? (btConnId != null ? _btConnToPlayerId[btConnId] : null);
+
+    if (type == NetMsg.join) {
+      if (existingPid != null) return existingPid;
+      final assigned = _handleJoin(transport, data);
+      if (assigned != null && btConnId != null) {
+        _btConnToPlayerId[btConnId] = assigned;
+      }
+      return assigned;
+    }
+
+    if (existingPid == null) return null;
+
+    switch (type) {
+      case NetMsg.setReady:
+        final ready = data['ready'] as bool? ?? false;
+        setPlayerReady(existingPid, ready);
+        break;
+      case NetMsg.input:
+        if (_sim != null) {
+          _sim!.applyInput(existingPid, PlayerInput.fromJson(data));
+        }
+        break;
+      case NetMsg.ping:
+        transport.send(NetMsg.encode(NetMsg.pong, {'t': data['t']}));
+        break;
+    }
+    return existingPid;
+  }
+
+  String? _handleJoin(_RemoteTransport transport, Map<String, dynamic> data) {
     final code = (data['roomCode'] as String? ?? '').trim();
     if (code.isNotEmpty && code != config.roomCode) {
-      _sendRaw(ws, NetMsg.encode(NetMsg.error, {'code': 'invalid_room_code'}));
-      ws.close();
+      transport.send(NetMsg.encode(NetMsg.error, {'code': 'invalid_room_code'}));
+      transport.close();
       return null;
     }
 
     if (_phase != GamePhase.lobby) {
-      _sendRaw(ws, NetMsg.encode(NetMsg.error, {'code': 'round_started'}));
-      ws.close();
+      transport.send(NetMsg.encode(NetMsg.error, {'code': 'round_started'}));
+      transport.close();
       return null;
     }
 
     final activeCount = _players.where((p) => p.connected).length;
     if (activeCount >= config.maxPlayers) {
-      _sendRaw(ws, NetMsg.encode(NetMsg.error, {'code': 'room_full'}));
-      ws.close();
+      transport.send(NetMsg.encode(NetMsg.error, {'code': 'room_full'}));
+      transport.close();
       return null;
     }
 
@@ -190,13 +394,13 @@ class HostGameServer {
       ready: false,
       connected: true,
       colorIndex: colorIdx,
+      transport: transport.transportLabel,
     );
 
     _players.add(player);
-    _clients[playerId] = _ClientConn(playerId: playerId, socket: ws);
+    _clients[playerId] = _ClientConn(playerId: playerId, transport: transport);
 
-    _sendRaw(
-      ws,
+    transport.send(
       NetMsg.encode(NetMsg.welcome, {
         'playerId': playerId,
         'config': config.toJson(),
@@ -218,7 +422,6 @@ class HostGameServer {
       _players.removeAt(idx);
       _broadcastLobby();
     } else {
-      // Mid-match disconnect: keep in roster as disconnected, let match continue!
       _players[idx] = _players[idx].copyWith(connected: false, ready: false);
       _sim?.markDisconnected(playerId);
       _broadcastLobby();
@@ -237,17 +440,14 @@ class HostGameServer {
     _sim?.applyInput(hostPlayerId, input);
   }
 
-  /// Starts a match round (countdown 3-2-1 then playing).
+  /// Starts an open-ended Last-Man-Standing match (no time limit!).
   bool startMatch() {
     final connected = _players.where((p) => p.connected).toList();
     if (connected.length < 2) return false;
 
     _tickTimer?.cancel();
     final map = GameMap.byId(config.mapId);
-    _sim = GameSimulationEngine(
-      map: map,
-      roundDurationSec: config.roundDurationSec,
-    );
+    _sim = GameSimulationEngine(map: map);
     _sim!.startMatch(connected);
     _phase = _sim!.phase;
 
@@ -258,7 +458,7 @@ class HostGameServer {
     _broadcastSnapshot(initialSnap);
 
     _tickTimer = Timer.periodic(
-      const Duration(milliseconds: 50), // 20 Hz tick rate
+      const Duration(milliseconds: 50),
       (_) {
         final sim = _sim;
         if (sim == null) return;
@@ -277,13 +477,11 @@ class HostGameServer {
     return true;
   }
 
-  /// Starts an immediate rematch with all still-connected players.
   bool startRematch() {
     _players.removeWhere((p) => !p.connected);
     return startMatch();
   }
 
-  /// Returns all connected players back to the Lobby screen.
   void returnToLobby() {
     _tickTimer?.cancel();
     _tickTimer = null;
@@ -305,7 +503,7 @@ class HostGameServer {
       'players': _players.map((p) => p.toJson()).toList(),
     });
     for (final client in _clients.values) {
-      _sendRaw(client.socket, msg);
+      client.transport.send(msg);
     }
     _notifyLobby();
   }
@@ -313,21 +511,13 @@ class HostGameServer {
   void _broadcastSnapshot(WorldSnapshot snapshot) {
     final msg = NetMsg.encode(NetMsg.state, snapshot.toJson());
     for (final client in _clients.values) {
-      _sendRaw(client.socket, msg);
+      client.transport.send(msg);
     }
     onSnapshot?.call(snapshot);
   }
 
   void _notifyLobby() {
     onLobbyUpdated?.call(List.unmodifiable(_players), _phase);
-  }
-
-  void _sendRaw(WebSocket ws, String text) {
-    try {
-      if (ws.readyState == WebSocket.open) {
-        ws.add(text);
-      }
-    } catch (_) {}
   }
 
   Future<void> stop() async {
@@ -337,12 +527,18 @@ class HostGameServer {
 
     final closeMsg = NetMsg.encode(NetMsg.roomClosed, {});
     for (final client in _clients.values.toList()) {
-      _sendRaw(client.socket, closeMsg);
-      try {
-        await client.socket.close();
-      } catch (_) {}
+      client.transport.send(closeMsg);
+      await client.transport.close();
     }
     _clients.clear();
+    _btConnToPlayerId.clear();
+
+    await _btSub?.cancel();
+    _btSub = null;
+    if (_btServerActive) {
+      await NativeBridge.btStopServer();
+      _btServerActive = false;
+    }
 
     try {
       await _httpServer?.close(force: true);

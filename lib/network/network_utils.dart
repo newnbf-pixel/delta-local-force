@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:math';
 
-/// Local LAN utilities: finds best Wi-Fi/Hotspot IPv4 address and generates room codes.
+import 'native_bridge.dart';
+
+/// Local LAN utilities tuned for real Android & iOS Wi-Fi and Mobile Hotspot environments.
 class NetworkUtils {
   static final _rng = Random();
 
@@ -10,41 +12,128 @@ class NetworkUtils {
     return (1000 + _rng.nextInt(9000)).toString();
   }
 
-  /// Picks the most likely local Wi-Fi or Mobile Hotspot IPv4 address.
-  static Future<String> getLocalIpv4() async {
+  /// Returns ALL valid local LAN/Hotspot IPv4 addresses sorted by priority:
+  /// 1) Mobile Hotspot / AP interfaces (ap, swlan, softap, wlan1, bridge, .1 gateways)
+  /// 2) Wi-Fi interfaces (wlan0, en0, wifi)
+  /// 3) Other private LAN interfaces (explicitly excluding cellular rmnet/ccmni/pdp & VPN tun)
+  static Future<List<String>> getCandidateLocalIpv4s() async {
+    final scored = <(int, String)>[];
+    final seen = <String>{};
+
+    // Include Android ConnectivityManager Wi-Fi IP if available.
+    final nativeInfo = await NativeBridge.getWifiNetworkInfo();
+    if (nativeInfo.wifiIp != null && nativeInfo.wifiIp!.isNotEmpty) {
+      if (seen.add(nativeInfo.wifiIp!)) {
+        scored.add((15, nativeInfo.wifiIp!));
+      }
+    }
+
     try {
       final interfaces = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
         includeLoopback: false,
       );
 
-      String? fallback;
       for (final iface in interfaces) {
         final name = iface.name.toLowerCase();
+        if (_isExcludedInterface(name)) continue;
+
         for (final addr in iface.addresses) {
           final ip = addr.address;
           if (addr.isLoopback || ip.startsWith('169.254.')) continue;
+          if (!_isPrivateIpv4(ip)) continue;
+          if (!seen.add(ip)) continue;
 
-          // Prefer Wi-Fi / hotspot interfaces (wlan, ap, en0, swlan, bridge).
-          final isLikelyWifiOrHotspot = name.contains('wlan') ||
-              name.contains('en0') ||
-              name.contains('ap') ||
+          int score = 50;
+          final isHotspotIface = name.contains('ap') ||
+              name.contains('swlan') ||
+              name.contains('softap') ||
+              name.contains('tether') ||
               name.contains('bridge') ||
+              name == 'wlan1' ||
+              name == 'wlan2';
+          final isHotspotGatewayIp = ip == '192.168.43.1' ||
+              ip == '172.20.10.1' ||
+              ip == '192.168.137.1' ||
+              ip.endsWith('.1');
+          final isWifiIface = name.contains('wlan') ||
+              name.contains('en0') ||
               name.contains('wifi');
 
-          if (isLikelyWifiOrHotspot && _isPrivateIpv4(ip)) {
-            return ip;
+          if (isHotspotIface || isHotspotGatewayIp) {
+            score = 1; // Highest priority: Host running Mobile Hotspot!
+          } else if (isWifiIface) {
+            score = 10; // Wi-Fi router LAN
+          } else if (ip.startsWith('192.168.')) {
+            score = 20;
           }
-          if (_isPrivateIpv4(ip)) {
-            fallback ??= ip;
-          }
+
+          scored.add((score, ip));
         }
       }
-      if (fallback != null) return fallback;
-    } catch (_) {
-      // Fall back to loopback if network interface inspection fails.
+    } catch (_) {}
+
+    scored.sort((a, b) => a.$1.compareTo(b.$1));
+    final result = scored.map((e) => e.$2).toList();
+    if (result.isEmpty) return ['127.0.0.1'];
+    return result;
+  }
+
+  /// Picks the single best local IPv4 address.
+  static Future<String> getLocalIpv4() async {
+    final list = await getCandidateLocalIpv4s();
+    return list.first;
+  }
+
+  /// Returns directed subnet broadcast addresses (e.g. 192.168.43.255) + 255.255.255.255.
+  static Future<List<String>> getBroadcastAddresses() async {
+    final ips = await getCandidateLocalIpv4s();
+    final set = <String>{'255.255.255.255'};
+    for (final ip in ips) {
+      if (ip == '127.0.0.1') continue;
+      final parts = ip.split('.');
+      if (parts.length == 4) {
+        set.add('${parts[0]}.${parts[1]}.${parts[2]}.255');
+      }
     }
-    return '127.0.0.1';
+    return set.toList();
+  }
+
+  /// Returns likely Hotspot Host / Gateway IPs to probe directly (works even if UDP is blocked!).
+  static Future<List<String>> getGatewayCandidates() async {
+    final set = <String>{};
+    final nativeInfo = await NativeBridge.getWifiNetworkInfo();
+    if (nativeInfo.gatewayIp != null && nativeInfo.gatewayIp!.isNotEmpty) {
+      set.add(nativeInfo.gatewayIp!);
+    }
+
+    final ips = await getCandidateLocalIpv4s();
+    for (final ip in ips) {
+      if (ip == '127.0.0.1') continue;
+      final parts = ip.split('.');
+      if (parts.length == 4) {
+        set.add('${parts[0]}.${parts[1]}.${parts[2]}.1');
+      }
+    }
+
+    // Classic Android, iOS, and Windows Hotspot gateway IPs.
+    set.add('192.168.43.1');
+    set.add('172.20.10.1');
+    set.add('192.168.137.1');
+    return set.toList();
+  }
+
+  static bool _isExcludedInterface(String name) {
+    return name.contains('rmnet') ||
+        name.contains('ccmni') ||
+        name.contains('pdp') ||
+        name.contains('tun') ||
+        name.contains('tap') ||
+        name.contains('ppp') ||
+        name.contains('dummy') ||
+        name.contains('clat') ||
+        name.contains('docker') ||
+        name.startsWith('lo');
   }
 
   static bool _isPrivateIpv4(String ip) {
