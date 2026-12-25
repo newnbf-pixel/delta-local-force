@@ -24,6 +24,13 @@ class AppStrings {
   String get enterNameError => t('يرجى إدخال اسمك أولاً', 'Please enter your name first');
   String get hostRoom => t('إنشاء غرفة (مضيف)', 'Create Room (Host)');
   String get joinRoom => t('انضمام لغرفة', 'Join Room');
+  String get soloVsAiBtn => t('اللعب ضد الكمبيوتر (3D فردي)', 'Play vs Computer (Solo 3D)');
+  String get soloSetupTitle => t('اللعب ضد الكمبيوتر (3D)', 'Solo vs Computer (3D)');
+  String get botCountLabel => t('عدد خصوم الكمبيوتر (AI)', 'Computer Opponents (AI)');
+  String get startSoloBtn => t('ابدأ القتال 3D الآن', 'Start 3D Battle Now');
+  String get addBotBtn => t('إضافة لاعب كمبيوتر (AI)', 'Add AI Bot');
+  String get scopeBtn => t('منظار 4x', '4x Scope');
+  String get dragToLookHint => t('اسحب على اليمين للتصويب 3D', 'Drag right side to look 3D');
   String get shareAppBtn => t('إرسال نسخة التطبيق (بلوتوث / مشاركة)', 'Share App APK (Bluetooth / Quick Share)');
   String get shareAppFailed => t('تعذّر فتح قائمة مشاركة التطبيق', 'Unable to open APK share sheet');
   String get offlineBadge => t('Wi-Fi • Hotspot • بلوتوث مباشر • بدون إنترنت', 'Wi-Fi • Hotspot • Direct BT • Offline');

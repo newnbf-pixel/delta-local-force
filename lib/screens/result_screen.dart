@@ -170,12 +170,14 @@ class _ResultScreenState extends State<ResultScreen> {
                         icon: const Icon(Icons.replay, size: 24),
                         label: Text(canRematch ? s.rematchBtn : s.needTwoPlayers),
                       ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: session.returnToLobby,
-                        icon: const Icon(Icons.groups),
-                        label: Text(s.backToLobbyBtn),
-                      ),
+                      if (session.roomConfig?.roomCode != 'SOLO') ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: session.returnToLobby,
+                          icon: const Icon(Icons.groups),
+                          label: Text(s.backToLobbyBtn),
+                        ),
+                      ],
                     ] else
                       Container(
                         padding: const EdgeInsets.all(14),

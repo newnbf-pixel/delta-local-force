@@ -418,10 +418,31 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
                     const SizedBox(height: 16),
 
-                    // Ordered Players List
-                    Text(
-                      '${s.playersList} (${session.connectedPlayerCount}/${config?.maxPlayers ?? 8})',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    // Ordered Players List + Host Add AI Bot Button
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '${s.playersList} (${session.connectedPlayerCount}/${config?.maxPlayers ?? 8})',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
+                        if (session.isHost &&
+                            session.connectedPlayerCount < (config?.maxPlayers ?? 8))
+                          TextButton.icon(
+                            onPressed: () => session.addBotToLobby(
+                              isArabic: widget.settings.isArabic,
+                            ),
+                            icon: const Icon(Icons.smart_toy, size: 18, color: DeltaTheme.sandAccent),
+                            label: Text(
+                              s.addBotBtn,
+                              style: const TextStyle(
+                                color: DeltaTheme.sandAccent,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 8),
 
@@ -472,11 +493,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
                               ] else ...[
                                 const SizedBox(width: 6),
                                 Icon(
-                                  player.transport == 'bt' ? Icons.bluetooth : Icons.wifi,
+                                  player.transport == 'ai'
+                                      ? Icons.smart_toy
+                                      : (player.transport == 'bt' ? Icons.bluetooth : Icons.wifi),
                                   size: 14,
-                                  color: player.transport == 'bt'
-                                      ? Colors.lightBlueAccent
-                                      : DeltaTheme.textSecondary,
+                                  color: player.transport == 'ai'
+                                      ? DeltaTheme.sandAccent
+                                      : (player.transport == 'bt'
+                                          ? Colors.lightBlueAccent
+                                          : DeltaTheme.textSecondary),
                                 ),
                               ],
                             ],

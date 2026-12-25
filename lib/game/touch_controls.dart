@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../core/localization.dart';
@@ -16,7 +14,7 @@ class VirtualJoystick extends StatefulWidget {
 
   const VirtualJoystick({
     super.key,
-    this.size = 130,
+    this.size = 132,
     required this.accentColor,
     required this.centerIcon,
     required this.onChanged,
@@ -68,9 +66,9 @@ class _VirtualJoystickState extends State<VirtualJoystick> {
               height: widget.size,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.black.withValues(alpha: 0.36),
+                color: Colors.black.withValues(alpha: 0.34),
                 border: Border.all(
-                  color: widget.accentColor.withValues(alpha: 0.55),
+                  color: widget.accentColor.withValues(alpha: 0.6),
                   width: 2,
                 ),
               ),
@@ -82,7 +80,7 @@ class _VirtualJoystickState extends State<VirtualJoystick> {
                 height: widget.size * 0.42,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: widget.accentColor.withValues(alpha: 0.85),
+                  color: widget.accentColor.withValues(alpha: 0.88),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.45),
@@ -100,19 +98,21 @@ class _VirtualJoystickState extends State<VirtualJoystick> {
   }
 }
 
-/// Complete bottom touch control overlay (left move stick, right aim/fire stick,
-/// dedicated Fire button, Switch Weapon button, and Hide/Crouch toggle).
+/// Mobile 3D FPS Controls:
+/// - Left virtual joystick (camera-relative movement) + Hide/Crouch button
+/// - Right action cluster: Large Fire button, 4x Sniper Scope button, Switch Weapon button
+///   (Right open screen space is kept completely free for smooth 3D FPS drag-to-look!)
 class TacticalTouchControls extends StatelessWidget {
   final WeaponType activeWeapon;
   final double cooldownRemaining;
   final bool crouching;
   final bool hidden;
+  final bool scoped;
   final void Function(Offset move) onMoveChanged;
-  final void Function(double angle, bool autoFire) onAimChanged;
-  final VoidCallback onAimReleased;
   final void Function(bool pressed) onFireButtonChanged;
   final VoidCallback onSwitchWeapon;
   final VoidCallback onToggleCrouch;
+  final VoidCallback onToggleScope;
 
   const TacticalTouchControls({
     super.key,
@@ -120,12 +120,12 @@ class TacticalTouchControls extends StatelessWidget {
     required this.cooldownRemaining,
     required this.crouching,
     required this.hidden,
+    required this.scoped,
     required this.onMoveChanged,
-    required this.onAimChanged,
-    required this.onAimReleased,
     required this.onFireButtonChanged,
     required this.onSwitchWeapon,
     required this.onToggleCrouch,
+    required this.onToggleScope,
   });
 
   String _weaponLabel(AppStrings s, WeaponType w) => switch (w) {
@@ -146,8 +146,6 @@ class TacticalTouchControls extends StatelessWidget {
     final maxCd = WeaponSpec.of(activeWeapon).cooldownSec;
     final cdFrac = (cooldownRemaining / maxCd).clamp(0.0, 1.0);
 
-    // Keep joystick orientation physically consistent (Left = Move, Right = Aim/Fire)
-    // regardless of Arabic RTL text direction.
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Padding(
@@ -156,7 +154,7 @@ class TacticalTouchControls extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            // Left side: Move joystick + Crouch/Hide toggle
+            // Left thumb: Hide/Crouch + Movement Joystick
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,7 +170,7 @@ class TacticalTouchControls extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 VirtualJoystick(
-                  size: 126,
+                  size: 130,
                   accentColor: DeltaTheme.sandAccent,
                   centerIcon: Icons.open_with,
                   onChanged: (delta, _) => onMoveChanged(delta),
@@ -180,66 +178,67 @@ class TacticalTouchControls extends StatelessWidget {
               ],
             ),
 
-            // Right side: Switch Weapon + Fire Button + Aim/Auto-fire joystick
+            // Right thumb: Sniper 4x Scope + Switch Weapon + Big Ergonomic FIRE Button
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ActionPillButton(
-                      icon: _weaponIcon(activeWeapon),
-                      label: _weaponLabel(s, activeWeapon),
-                      active: true,
-                      activeColor: DeltaTheme.olivePrimary,
-                      progress: cdFrac,
-                      onTap: onSwitchWeapon,
-                    ),
-                    const SizedBox(width: 10),
-                    GestureDetector(
-                      onTapDown: (_) => onFireButtonChanged(true),
-                      onTapUp: (_) => onFireButtonChanged(false),
-                      onTapCancel: () => onFireButtonChanged(false),
-                      child: Container(
-                        width: 68,
-                        height: 68,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: DeltaTheme.danger.withValues(alpha: 0.9),
-                          border: Border.all(color: Colors.white70, width: 2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.45),
-                              blurRadius: 8,
-                            ),
-                          ],
+                if (activeWeapon == WeaponType.sniper) ...[
+                  _ActionPillButton(
+                    icon: Icons.center_focus_strong,
+                    label: s.scopeBtn,
+                    active: scoped,
+                    activeColor: Colors.lightBlueAccent,
+                    onTap: onToggleScope,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                _ActionPillButton(
+                  icon: _weaponIcon(activeWeapon),
+                  label: _weaponLabel(s, activeWeapon),
+                  active: true,
+                  activeColor: DeltaTheme.olivePrimary,
+                  progress: cdFrac,
+                  onTap: onSwitchWeapon,
+                ),
+                const SizedBox(height: 14),
+                GestureDetector(
+                  onTapDown: (_) => onFireButtonChanged(true),
+                  onTapUp: (_) => onFireButtonChanged(false),
+                  onTapCancel: () => onFireButtonChanged(false),
+                  child: Container(
+                    width: 82,
+                    height: 82,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const RadialGradient(
+                        colors: [Color(0xFFFF5252), Color(0xFFB71C1C)],
+                      ),
+                      border: Border.all(color: Colors.white70, width: 2.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.5),
+                          blurRadius: 10,
                         ),
-                        alignment: Alignment.center,
-                        child: Text(
+                      ],
+                    ),
+                    alignment: Alignment.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.my_location, color: Colors.white, size: 22),
+                        const SizedBox(height: 2),
+                        Text(
                           s.fireBtn,
                           style: const TextStyle(
                             color: Colors.white,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w900,
                             fontSize: 13,
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                VirtualJoystick(
-                  size: 126,
-                  accentColor: DeltaTheme.danger,
-                  centerIcon: Icons.adjust,
-                  onChanged: (delta, mag) {
-                    if (mag > 0.15) {
-                      final angle = math.atan2(delta.dy, delta.dx);
-                      onAimChanged(angle, mag > 0.78);
-                    }
-                  },
-                  onReleased: onAimReleased,
+                  ),
                 ),
               ],
             ),
@@ -276,7 +275,7 @@ class _ActionPillButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: active
               ? activeColor.withValues(alpha: 0.88)
-              : Colors.black.withValues(alpha: 0.55),
+              : Colors.black.withValues(alpha: 0.58),
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
             color: active ? Colors.white70 : Colors.white30,

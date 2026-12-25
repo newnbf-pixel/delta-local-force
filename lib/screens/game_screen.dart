@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 
-import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/localization.dart';
 import '../core/settings_service.dart';
 import '../core/theme.dart';
-import '../game/delta_flame_game.dart';
 import '../game/touch_controls.dart';
 import '../models/game_models.dart';
 import '../models/weapon.dart';
@@ -28,27 +31,104 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
-  late final DeltaFlameGame _flameGame;
+  WebViewController? _webController;
+  bool _engineReady = false;
   Timer? _inputPump;
 
-  Offset _move = Offset.zero;
-  double _aimAngle = 0;
-  bool _aimAutoFire = false;
+  // Local 3D FPS camera & input state
+  Offset _moveStick = Offset.zero;
+  double _yaw = 0;
+  double _pitch = 0;
+  bool _yawInitialized = false;
   bool _fireButtonDown = false;
   WeaponType _weapon = WeaponType.pistol;
   bool _crouching = false;
+  bool _scoped = false;
+  bool _muted = false;
   bool _navigatedOut = false;
+
+  bool get _supportsWebView => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   @override
   void initState() {
     super.initState();
-    _flameGame = DeltaFlameGame(session: widget.session);
     widget.session.addListener(_onSessionUpdated);
+    if (_supportsWebView) {
+      _init3dEngine();
+    }
 
+    // Pump continuous camera-relative movement & aim input at 20 Hz
     _inputPump = Timer.periodic(
       const Duration(milliseconds: 50),
       (_) => _pushInput(),
     );
+  }
+
+  void _init3dEngine() {
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(DeltaTheme.bgDark)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            _engineReady = true;
+            _initialize3dMap();
+            _sync3dLook();
+            _pushSnapshotTo3d();
+          },
+        ),
+      );
+    controller.loadFlutterAsset('assets/game3d/index.html');
+    _webController = controller;
+  }
+
+  void _initialize3dMap() {
+    if (!_engineReady || _webController == null) return;
+    final payload = jsonEncode({
+      'localPlayerId': widget.session.localPlayerId,
+      'localPlayerName': widget.session.localLobbyPlayer?.name ?? widget.settings.playerName,
+      'map': widget.session.currentMap.toJson(),
+    });
+    _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.initMap($payload);');
+  }
+
+  void _sync3dLook() {
+    if (!_engineReady || _webController == null) return;
+    _webController!.runJavaScript(
+      'window.DeltaEngine3D && window.DeltaEngine3D.updateLook('
+      '${_yaw.toStringAsFixed(4)}, ${_pitch.toStringAsFixed(4)}, "${_weapon.id}", $_scoped);',
+    );
+  }
+
+  void _unlockAudio() {
+    if (!_engineReady || _webController == null) return;
+    _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.unlockAudio();');
+  }
+
+  void _pushSnapshotTo3d() {
+    if (!_engineReady || _webController == null) return;
+    final snap = widget.session.latestSnapshot;
+    if (snap == null) return;
+
+    final players = widget.session.getInterpolatedPlayers();
+    // Initialize camera yaw to our spawn facing angle on first snapshot
+    if (!_yawInitialized) {
+      final me = players.where((p) => p.id == widget.session.localPlayerId).firstOrNull;
+      if (me != null) {
+        _yaw = me.angle;
+        _yawInitialized = true;
+        _sync3dLook();
+      }
+    }
+
+    final jsonPayload = jsonEncode({
+      'phase': snap.phase.name,
+      'countdownSec': snap.countdownSec,
+      'players': players.map((p) => p.toJson()).toList(),
+      'projectiles': snap.projectiles.map((p) => p.toJson()).toList(),
+      'events': snap.events.map((e) => e.toJson()).toList(),
+    });
+    _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.updateState($jsonPayload);');
   }
 
   @override
@@ -59,12 +139,22 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _pushInput({bool force = false}) {
+    // Convert virtual left joystick (x = right, y = down) into 3D camera-relative world movement!
+    // Forward = -_moveStick.dy along (cos(yaw), sin(yaw))
+    // Strafe Right = +_moveStick.dx along (-sin(yaw), cos(yaw))
+    final forward = -_moveStick.dy;
+    final strafe = _moveStick.dx;
+    final cosY = math.cos(_yaw);
+    final sinY = math.sin(_yaw);
+    final worldMoveX = forward * cosY - strafe * sinY;
+    final worldMoveY = forward * sinY + strafe * cosY;
+
     widget.session.sendInput(
       PlayerInput(
-        moveX: _move.dx,
-        moveY: _move.dy,
-        aimAngle: _aimAngle,
-        firing: _aimAutoFire || _fireButtonDown,
+        moveX: worldMoveX.clamp(-1.0, 1.0),
+        moveY: worldMoveY.clamp(-1.0, 1.0),
+        aimAngle: _yaw,
+        firing: _fireButtonDown,
         weapon: _weapon,
         crouching: _crouching,
       ),
@@ -105,10 +195,25 @@ class _GameScreenState extends State<GameScreen> {
       return;
     }
 
+    _pushSnapshotTo3d();
     setState(() {});
   }
 
-  Future<void> _confirmLeave(AppStrings s) async {
+  void _handleLookDrag(DragUpdateDetails details) {
+    _unlockAudio();
+    final sens = _scoped ? 0.0024 : 0.0062;
+    _yaw += details.delta.dx * sens;
+    _pitch = (_pitch - details.delta.dy * sens * 0.72).clamp(-0.52, 0.52);
+    _sync3dLook();
+  }
+
+  void _toggleMute() {
+    _unlockAudio();
+    setState(() => _muted = !_muted);
+    _webController?.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.setMuted($_muted);');
+  }
+
+  Future<void> _confirmLeave() async {
     await widget.session.leaveSession();
     if (mounted) {
       Navigator.of(context).popUntil((r) => r.isFirst);
@@ -141,11 +246,25 @@ class _GameScreenState extends State<GameScreen> {
         backgroundColor: DeltaTheme.bgDark,
         body: Stack(
           children: [
+            // Fullscreen Hardware-Accelerated 3D WebGL Viewport
             Positioned.fill(
-              child: GameWidget(game: _flameGame),
+              child: _webController != null
+                  ? IgnorePointer(child: WebViewWidget(controller: _webController!))
+                  : const ColoredBox(color: DeltaTheme.bgDark),
             ),
 
-            // Top Compact HUD Bar (Open-ended match — no countdown timer!)
+            // Fullscreen FPS Touch-Drag Look Layer (underneath touch buttons!)
+            if (isAlive)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTapDown: (_) => _unlockAudio(),
+                  onPanStart: (_) => _unlockAudio(),
+                  onPanUpdate: _handleLookDrag,
+                ),
+              ),
+
+            // Top Compact Tactical HUD
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -167,7 +286,7 @@ class _GameScreenState extends State<GameScreen> {
                               const Icon(Icons.favorite, color: DeltaTheme.danger, size: 16),
                               const SizedBox(width: 6),
                               SizedBox(
-                                width: 68,
+                                width: 64,
                                 child: LinearProgressIndicator(
                                   value: (hp / 100.0).clamp(0.0, 1.0),
                                   minHeight: 7,
@@ -181,17 +300,13 @@ class _GameScreenState extends State<GameScreen> {
                               const SizedBox(width: 6),
                               Text(
                                 '$hp',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12,
-                                ),
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(width: 8),
 
-                        // Open Mode + Alive + Kills Pill
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
@@ -223,8 +338,23 @@ class _GameScreenState extends State<GameScreen> {
 
                         const Spacer(),
 
+                        // Audio Mute / Unmute Button
                         IconButton(
-                          onPressed: () => _confirmLeave(s),
+                          onPressed: _toggleMute,
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.black.withValues(alpha: 0.6),
+                          ),
+                          icon: Icon(
+                            _muted ? Icons.volume_off : Icons.volume_up,
+                            color: _muted ? DeltaTheme.danger : DeltaTheme.sandAccent,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+
+                        // Exit Button
+                        IconButton(
+                          onPressed: _confirmLeave,
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.black.withValues(alpha: 0.6),
                           ),
@@ -240,7 +370,7 @@ class _GameScreenState extends State<GameScreen> {
                           margin: const EdgeInsets.only(bottom: 4),
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.62),
+                            color: Colors.black.withValues(alpha: 0.65),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
@@ -265,6 +395,7 @@ class _GameScreenState extends State<GameScreen> {
               ),
             ),
 
+            // 3-2-1 Countdown Overlay
             if (snap != null && snap.phase == GamePhase.countdown)
               Center(
                 child: Container(
@@ -301,6 +432,7 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
 
+            // Eliminated Spectator Banner OR FPS Touch Controls
             if (!isAlive)
               Align(
                 alignment: Alignment.bottomCenter,
@@ -332,26 +464,36 @@ class _GameScreenState extends State<GameScreen> {
                     cooldownRemaining: me?.cooldownRemaining ?? 0,
                     crouching: _crouching,
                     hidden: me?.hidden ?? false,
-                    onMoveChanged: (delta) => _move = delta,
-                    onAimChanged: (angle, autoFire) {
-                      _aimAngle = angle;
-                      _aimAutoFire = autoFire;
-                    },
-                    onAimReleased: () {
-                      _aimAutoFire = false;
-                      _pushInput(force: true);
+                    scoped: _scoped,
+                    onMoveChanged: (delta) {
+                      _unlockAudio();
+                      _moveStick = delta;
                     },
                     onFireButtonChanged: (pressed) {
+                      _unlockAudio();
                       _fireButtonDown = pressed;
                       _pushInput(force: true);
                     },
                     onSwitchWeapon: () {
-                      setState(() => _weapon = _weapon.next);
+                      _unlockAudio();
+                      setState(() {
+                        _weapon = _weapon.next;
+                        if (_weapon != WeaponType.sniper) _scoped = false;
+                      });
+                      _sync3dLook();
                       _pushInput(force: true);
                     },
                     onToggleCrouch: () {
+                      _unlockAudio();
                       setState(() => _crouching = !_crouching);
                       _pushInput(force: true);
+                    },
+                    onToggleScope: () {
+                      _unlockAudio();
+                      if (_weapon == WeaponType.sniper) {
+                        setState(() => _scoped = !_scoped);
+                        _sync3dLook();
+                      }
                     },
                   ),
                 ),

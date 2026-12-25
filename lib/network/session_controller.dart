@@ -93,6 +93,51 @@ class SessionController extends ChangeNotifier {
 
   int get connectedPlayerCount => _lobbyPlayers.where((p) => p.connected).length;
 
+  /// Starts an instant Solo vs Computer match (NO other players/devices needed!).
+  Future<void> startSoloVsComputer({
+    required String playerName,
+    required String mapId,
+    int botCount = 3,
+    bool isArabic = true,
+  }) async {
+    await leaveSession();
+
+    final safeBots = botCount.clamp(1, 7);
+    final config = RoomConfig(
+      roomName: isArabic ? 'لعب ضد الكمبيوتر' : 'Solo vs Computer',
+      roomCode: 'SOLO',
+      mapId: mapId,
+      maxPlayers: safeBots + 1,
+    );
+
+    _isHost = true;
+    _roomConfig = config;
+    _disconnectErrorCode = null;
+    _phase = GamePhase.lobby;
+
+    final server = HostGameServer(
+      config: config,
+      hostPlayerName: playerName.trim().isEmpty ? 'Delta-1' : playerName.trim(),
+      onLobbyUpdated: (players, phase) {
+        _lobbyPlayers = players;
+        _phase = phase;
+        _safeNotify();
+      },
+      onSnapshot: _onWorldSnapshot,
+    );
+
+    _hostServer = server;
+    _localPlayerId = server.hostPlayerId;
+    await server.startSoloWithBots(botCount: safeBots, isArabic: isArabic);
+    _safeNotify();
+  }
+
+  /// Adds an AI bot to a multiplayer Host lobby (optional fill).
+  bool addBotToLobby({bool isArabic = true}) {
+    if (!_isHost || _hostServer == null) return false;
+    return _hostServer!.addBot(isArabic: isArabic);
+  }
+
   /// Creates and starts a new local Host room (Wi-Fi/Hotspot + Android Bluetooth RFCOMM).
   Future<void> createRoom({
     required String playerName,

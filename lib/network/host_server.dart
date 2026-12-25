@@ -169,6 +169,68 @@ class HostGameServer {
     _notifyLobby();
   }
 
+  static const _botNamesAr = [
+    'صقر AI',
+    'عقاب AI',
+    'نمر AI',
+    'شبح AI',
+    'رعد AI',
+    'فهد AI',
+    'برق AI',
+  ];
+  static const _botNamesEn = [
+    'Falcon AI',
+    'Eagle AI',
+    'Tiger AI',
+    'Ghost AI',
+    'Thunder AI',
+    'Viper AI',
+    'Hawk AI',
+  ];
+
+  /// Starts an offline Solo vs Computer match immediately (no sockets/network needed).
+  Future<void> startSoloWithBots({required int botCount, bool isArabic = true}) async {
+    _players
+      ..clear()
+      ..add(LobbyPlayer(
+        id: hostPlayerId,
+        name: hostPlayerName,
+        isHost: true,
+        ready: true,
+        connected: true,
+        colorIndex: 0,
+        transport: 'host',
+      ));
+
+    for (var i = 0; i < botCount.clamp(1, 7); i++) {
+      addBot(isArabic: isArabic);
+    }
+    startMatch();
+  }
+
+  /// Adds an AI bot player to the current lobby.
+  bool addBot({bool isArabic = true}) {
+    if (_phase != GamePhase.lobby) return false;
+    final activeCount = _players.where((p) => p.connected).length;
+    if (activeCount >= config.maxPlayers) return false;
+
+    final botIndex = _players.where((p) => p.id.startsWith('bot_')).length;
+    final names = isArabic ? _botNamesAr : _botNamesEn;
+    final name = names[botIndex % names.length];
+
+    _players.add(LobbyPlayer(
+      id: 'bot_${_nextPlayerNum++}',
+      name: name,
+      isHost: false,
+      ready: true,
+      connected: true,
+      colorIndex: _players.length % 8,
+      transport: 'ai',
+    ));
+    _broadcastLobby();
+    return true;
+  }
+
   /// Refreshes local IPs (useful if Host turned on Hotspot after entering the Lobby!).
   Future<void> refreshLocalIps() async {
     _hostIps = await NetworkUtils.getCandidateLocalIpv4s();

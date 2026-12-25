@@ -190,10 +190,33 @@ void main() {
       await client2.disconnect();
       await server.stop();
     });
+    test('AI bots move and patrol automatically in Solo vs Computer mode', () {
+      final sim = GameSimulationEngine(map: GameMap.desertOutpost);
+      sim.startMatch(const [
+        LobbyPlayer(id: 'p1', name: 'Player', isHost: true, ready: true, connected: true, colorIndex: 0),
+        LobbyPlayer(id: 'bot_1', name: 'صقر AI', isHost: false, ready: true, connected: true, colorIndex: 1, transport: 'ai'),
+        LobbyPlayer(id: 'bot_2', name: 'عقاب AI', isHost: false, ready: true, connected: true, colorIndex: 2, transport: 'ai'),
+      ]);
+
+      final initial = sim.step(0);
+      final bot1Start = initial.players.firstWhere((p) => p.id == 'bot_1');
+
+      // Advance past countdown + 2 seconds of active play
+      WorldSnapshot? latest;
+      for (var i = 0; i < 105; i++) {
+        latest = sim.step(0.05);
+      }
+
+      final bot1After = latest!.players.firstWhere((p) => p.id == 'bot_1');
+      final movedDist = math.sqrt(
+        math.pow(bot1After.x - bot1Start.x, 2) + math.pow(bot1After.y - bot1Start.y, 2),
+      );
+      expect(movedDist, greaterThan(20));
+    });
   });
 
   group('UI Smoke Test', () {
-    testWidgets('HomeScreen renders Arabic RTL interface with Host and Join buttons', (tester) async {
+    testWidgets('HomeScreen renders Arabic RTL interface with Solo 3D, Host, and Join buttons', (tester) async {
       SharedPreferences.setMockInitialValues({'dlf_language': 'ar', 'dlf_player_name': 'أحمد'});
       final settings = SettingsService();
       await settings.load();
@@ -202,6 +225,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('DELTA LOCAL FORCE'), findsOneWidget);
+      expect(find.text('اللعب ضد الكمبيوتر (3D فردي)'), findsOneWidget);
       expect(find.text('إنشاء غرفة (مضيف)'), findsOneWidget);
       expect(find.text('انضمام لغرفة'), findsOneWidget);
       expect(find.text('أحمد'), findsOneWidget);

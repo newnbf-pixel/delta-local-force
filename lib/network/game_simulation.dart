@@ -8,6 +8,7 @@ class _SimPlayer {
   final String id;
   final String name;
   final int colorIndex;
+  final bool isBot;
   double x;
   double y;
   double angle;
@@ -23,6 +24,13 @@ class _SimPlayer {
   int kills = 0;
   PlayerInput lastInput = const PlayerInput();
 
+  // Tactical AI state (used only when isBot == true)
+  double aiWaypointX = 600;
+  double aiWaypointY = 400;
+  double aiStrafeDir = 1.0;
+  double aiDecisionTimer = 0;
+  double aiAimJitter = 0;
+
   _SimPlayer({
     required this.id,
     required this.name,
@@ -30,6 +38,7 @@ class _SimPlayer {
     required this.x,
     required this.y,
     required this.angle,
+    this.isBot = false,
   });
 
   PlayerSnapshot toSnapshot() => PlayerSnapshot(
@@ -88,7 +97,7 @@ class _SimProjectile {
       );
 }
 
-/// Authoritative game simulation engine running exclusively on the Host.
+/// Authoritative game simulation engine running on Host (or locally in Solo vs AI mode).
 /// Open-ended Last-Man-Standing: NO time limit! Ends only when 1 alive player remains.
 class GameSimulationEngine {
   static const double playerRadius = 17.0;
@@ -97,6 +106,7 @@ class GameSimulationEngine {
   static const double countdownDuration = 3.0;
 
   final GameMap map;
+  final math.Random _rng = math.Random();
 
   int _tick = 0;
   int _nextProjectileId = 1;
@@ -115,6 +125,7 @@ class GameSimulationEngine {
   MatchResult? get result => _result;
 
   /// Initializes a fresh open-ended round with spaced-out spawn points.
+  /// Any player whose id starts with 'bot_' is controlled by tactical AI.
   void startMatch(List<LobbyPlayer> lobbyPlayers) {
     _tick = 0;
     _nextProjectileId = 1;
@@ -129,14 +140,20 @@ class GameSimulationEngine {
     for (var i = 0; i < connected.length; i++) {
       final p = connected[i];
       final sp = spawns[i % spawns.length];
-      _players[p.id] = _SimPlayer(
+      final isBot = p.id.startsWith('bot_');
+      final simP = _SimPlayer(
         id: p.id,
         name: p.name,
         colorIndex: p.colorIndex,
         x: sp.x,
         y: sp.y,
         angle: sp.facingAngle,
+        isBot: isBot,
       );
+      if (isBot) {
+        _pickNewBotWaypoint(simP);
+      }
+      _players[p.id] = simP;
     }
 
     _phase = GamePhase.countdown;
@@ -146,11 +163,10 @@ class GameSimulationEngine {
 
   void applyInput(String playerId, PlayerInput input) {
     final p = _players[playerId];
-    if (p == null || !p.alive || !p.connected) return;
+    if (p == null || !p.alive || !p.connected || p.isBot) return;
     p.lastInput = input;
   }
 
-  /// Marks a disconnected player offline and checks if the round should end.
   void markDisconnected(String playerId) {
     final p = _players[playerId];
     if (p == null || !p.connected) return;
@@ -168,14 +184,13 @@ class GameSimulationEngine {
     }
   }
 
-  /// Advances the simulation by [dt] seconds and returns the authoritative snapshot.
   WorldSnapshot step(double dt) {
     _tick++;
 
     if (_phase == GamePhase.countdown) {
       _countdownSec -= dt;
       for (final p in _players.values) {
-        if (!p.alive) continue;
+        if (!p.alive || p.isBot) continue;
         p.angle = p.lastInput.aimAngle;
         p.weapon = p.lastInput.weapon;
       }
@@ -192,9 +207,12 @@ class GameSimulationEngine {
 
     _elapsedTimeSec += dt;
 
-    // 1. Update players
+    // 1. Update AI inputs for bots, then update all players
     for (final p in _players.values) {
       if (!p.alive || !p.connected) continue;
+      if (p.isBot) {
+        _updateBotAi(p, dt);
+      }
 
       if (p.cooldown > 0) p.cooldown = math.max(0, p.cooldown - dt);
       if (p.postShotSlowTimer > 0) {
@@ -210,6 +228,7 @@ class GameSimulationEngine {
       p.crouching = input.crouching;
 
       var speed = baseMoveSpeed;
+      if (p.isBot) speed *= 0.84; // Fair tactical movement speed for AI
       if (p.crouching) speed *= crouchSpeedFactor;
       if (p.postShotSlowTimer > 0) {
         speed *= WeaponSpec.of(WeaponType.sniper).postShotSpeedFactor;
@@ -239,13 +258,123 @@ class GameSimulationEngine {
       }
     }
 
-    // 2. Advance projectiles & check obstacle / player hits
+    // 2. Advance projectiles & check hits
     _updateProjectiles(dt);
 
-    // 3. Check open-ended Last-Man-Standing win condition (never expires on time!)
+    // 3. Open-ended Last-Man-Standing win check
     _checkWinCondition();
 
     return _buildSnapshot();
+  }
+
+  /// Tactical AI soldier behavior: patrols map, respects LOS & stealth bushes, selects ideal weapon, strafes & engages.
+  void _updateBotAi(_SimPlayer bot, double dt) {
+    bot.aiDecisionTimer -= dt;
+    if (bot.aiDecisionTimer <= 0) {
+      bot.aiDecisionTimer = 0.7 + _rng.nextDouble() * 1.1;
+      bot.aiStrafeDir = _rng.nextBool() ? 1.0 : -1.0;
+      bot.aiAimJitter = (_rng.nextDouble() - 0.5) * 0.16; // Realistic imperfect aim
+    }
+
+    // Find closest visible enemy (respects LOS & stealth hiding in bushes!)
+    _SimPlayer? target;
+    double bestDist = double.infinity;
+
+    for (final other in _players.values) {
+      if (other.id == bot.id || !other.alive || !other.connected) continue;
+      final dx = other.x - bot.x;
+      final dy = other.y - bot.y;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      if (dist > 660) continue;
+      if (other.hidden && other.revealTimer <= 0 && dist > 115) continue;
+      if (!map.hasLineOfSight(bot.x, bot.y, other.x, other.y)) continue;
+      if (dist < bestDist) {
+        bestDist = dist;
+        target = other;
+      }
+    }
+
+    if (target != null) {
+      final dx = target.x - bot.x;
+      final dy = target.y - bot.y;
+      final desiredAngle = math.atan2(dy, dx) + bot.aiAimJitter;
+      final turnStep = _normalizeAngle(desiredAngle - bot.angle);
+      final newAngle = bot.angle + turnStep.clamp(-3.2 * dt, 3.2 * dt);
+
+      WeaponType chosenWeapon;
+      double mx = 0;
+      double my = 0;
+      bool crouch = false;
+
+      if (bestDist < 72) {
+        chosenWeapon = WeaponType.knife;
+        mx = math.cos(desiredAngle);
+        my = math.sin(desiredAngle);
+      } else if (bestDist < 340) {
+        chosenWeapon = WeaponType.pistol;
+        // Strafe tactically around target
+        final strafeAngle = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
+        mx = math.cos(strafeAngle) * 0.75 + math.cos(desiredAngle) * 0.25;
+        my = math.sin(strafeAngle) * 0.75 + math.sin(desiredAngle) * 0.25;
+      } else {
+        chosenWeapon = WeaponType.sniper;
+        crouch = true;
+        final strafeAngle = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
+        mx = math.cos(strafeAngle) * 0.35;
+        my = math.sin(strafeAngle) * 0.35;
+      }
+
+      // Fire when reasonably aimed at target
+      final aimErr = _normalizeAngle(desiredAngle - newAngle).abs();
+      final shouldFire = aimErr < 0.24 && _rng.nextDouble() < 0.55;
+
+      bot.lastInput = PlayerInput(
+        moveX: mx,
+        moveY: my,
+        aimAngle: newAngle,
+        firing: shouldFire,
+        weapon: chosenWeapon,
+        crouching: crouch,
+      );
+      return;
+    }
+
+    // Patrol toward waypoint (seeking center, bushes, or flanks)
+    final wdx = bot.aiWaypointX - bot.x;
+    final wdy = bot.aiWaypointY - bot.y;
+    final wDist = math.sqrt(wdx * wdx + wdy * wdy);
+    if (wDist < 42 || bot.aiDecisionTimer < 0.05 && _rng.nextDouble() < 0.2) {
+      _pickNewBotWaypoint(bot);
+    }
+
+    final moveAngle = math.atan2(wdy, wdx);
+    final turnStep = _normalizeAngle(moveAngle - bot.angle);
+    final newAngle = bot.angle + turnStep.clamp(-2.6 * dt, 2.6 * dt);
+
+    bot.lastInput = PlayerInput(
+      moveX: math.cos(moveAngle) * 0.82,
+      moveY: math.sin(moveAngle) * 0.82,
+      aimAngle: newAngle,
+      firing: false,
+      weapon: WeaponType.pistol,
+      crouching: map.isInsideHidingSpot(bot.x, bot.y),
+    );
+  }
+
+  void _pickNewBotWaypoint(_SimPlayer bot) {
+    // Pick a navigable tactical spot (either near a bush or open lane)
+    for (var tries = 0; tries < 8; tries++) {
+      final wx = 80 + _rng.nextDouble() * (map.width - 160);
+      final wy = 80 + _rng.nextDouble() * (map.height - 160);
+      final resolved = map.resolvePlayerPosition(wx, wy, playerRadius + 4);
+      if ((resolved.$1 - wx).abs() < 4 && (resolved.$2 - wy).abs() < 4) {
+        bot.aiWaypointX = wx;
+        bot.aiWaypointY = wy;
+        return;
+      }
+    }
+    bot.aiWaypointX = map.width * 0.5;
+    bot.aiWaypointY = map.height * 0.5;
   }
 
   void _performAttack(_SimPlayer attacker) {
@@ -427,7 +556,6 @@ class GameSimulationEngine {
     final alivePlayers =
         _players.values.where((p) => p.alive && p.connected).toList();
 
-    // Open-ended Last-Man-Standing: round only ends when <= 1 alive player remains!
     if (alivePlayers.length <= 1) {
       _phase = GamePhase.finished;
       final winner = alivePlayers.isNotEmpty ? alivePlayers.first : null;

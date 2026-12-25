@@ -7,6 +7,7 @@ import '../network/native_bridge.dart';
 import '../network/session_controller.dart';
 import 'host_setup_screen.dart';
 import 'join_room_screen.dart';
+import 'solo_setup_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final SettingsService settings;
@@ -66,6 +67,18 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => JoinRoomScreen(
+          settings: widget.settings,
+          session: widget.session,
+        ),
+      ),
+    );
+  }
+
+  void _openSolo(AppStrings s) {
+    if (!_validateAndSaveName(s)) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SoloSetupScreen(
           settings: widget.settings,
           session: widget.session,
         ),
@@ -220,6 +233,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
 
                   const SizedBox(height: 20),
+
+                  ElevatedButton.icon(
+                    onPressed: () => _openSolo(s),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: DeltaTheme.olivePrimary,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.smart_toy, size: 24),
+                    label: Text(s.soloVsAiBtn),
+                  ),
+
+                  const SizedBox(height: 12),
 
                   ElevatedButton.icon(
                     onPressed: () => _openHost(s),
