@@ -47,5 +47,6 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Local release APKs (distributed via GitHub Releases)
+# Local release APKs (except published releases/ folder)
 *.apk
+!releases/*.apk
