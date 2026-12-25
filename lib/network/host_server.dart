@@ -502,14 +502,14 @@ class HostGameServer {
     _sim?.applyInput(hostPlayerId, input);
   }
 
-  /// Starts an open-ended Last-Man-Standing match (no time limit!).
+  /// Starts an open-ended match (Endless Respawn OR Last-Man-Standing, NO time limit!).
   bool startMatch() {
     final connected = _players.where((p) => p.connected).toList();
     if (connected.length < 2) return false;
 
     _tickTimer?.cancel();
     final map = GameMap.byId(config.mapId);
-    _sim = GameSimulationEngine(map: map);
+    _sim = GameSimulationEngine(map: map, mode: config.mode);
     _sim!.startMatch(connected);
     _phase = _sim!.phase;
 
@@ -537,6 +537,23 @@ class HostGameServer {
       },
     );
     return true;
+  }
+
+  void setPaused(bool paused) {
+    _sim?.setPaused(paused);
+  }
+
+  /// Lets Host / Solo player end the endless match whenever they want and view scoreboard.
+  void finishMatchNow() {
+    final sim = _sim;
+    if (sim == null) return;
+    final snap = sim.finishMatchNow();
+    _phase = snap.phase;
+    _latestSnapshot = snap;
+    _tickTimer?.cancel();
+    _tickTimer = null;
+    _broadcastSnapshot(snap);
+    _broadcastLobby();
   }
 
   bool startRematch() {

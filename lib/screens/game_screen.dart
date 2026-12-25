@@ -10,6 +10,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../core/localization.dart';
 import '../core/settings_service.dart';
 import '../core/theme.dart';
+import '../game/tactical_map_dialog.dart';
 import '../game/touch_controls.dart';
 import '../models/game_models.dart';
 import '../models/weapon.dart';
@@ -35,17 +36,26 @@ class _GameScreenState extends State<GameScreen> {
   bool _engineReady = false;
   Timer? _inputPump;
 
+  // Multi-touch isolated Look pointer tracking (prevents joystick/button jerks!)
+  int? _lookPointerId;
+  Offset? _lastLookPos;
+
   // Local 3D FPS camera & input state
   Offset _moveStick = Offset.zero;
+  double _moveMag = 0;
   double _yaw = 0;
   double _pitch = 0;
   bool _yawInitialized = false;
   bool _fireButtonDown = false;
-  WeaponType _weapon = WeaponType.pistol;
-  bool _crouching = false;
+  WeaponType _weapon = WeaponType.assault;
+  PlayerStance _stance = PlayerStance.standing;
   bool _scoped = false;
   bool _muted = false;
   bool _navigatedOut = false;
+
+  // Tactical Map & Battle Plan state
+  Offset? _waypoint;
+  String _activePlan = '';
 
   bool get _supportsWebView => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
@@ -57,7 +67,6 @@ class _GameScreenState extends State<GameScreen> {
       _init3dEngine();
     }
 
-    // Pump continuous camera-relative movement & aim input at 20 Hz
     _inputPump = Timer.periodic(
       const Duration(milliseconds: 50),
       (_) => _pushInput(),
@@ -100,6 +109,17 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  void _sync3dWaypoint(Offset? wp) {
+    if (!_engineReady || _webController == null) return;
+    if (wp == null) {
+      _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.setWaypoint(null, null);');
+    } else {
+      _webController!.runJavaScript(
+        'window.DeltaEngine3D && window.DeltaEngine3D.setWaypoint(${wp.dx.toStringAsFixed(1)}, ${wp.dy.toStringAsFixed(1)});',
+      );
+    }
+  }
+
   void _unlockAudio() {
     if (!_engineReady || _webController == null) return;
     _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.unlockAudio();');
@@ -111,7 +131,6 @@ class _GameScreenState extends State<GameScreen> {
     if (snap == null) return;
 
     final players = widget.session.getInterpolatedPlayers();
-    // Initialize camera yaw to our spawn facing angle on first snapshot
     if (!_yawInitialized) {
       final me = players.where((p) => p.id == widget.session.localPlayerId).firstOrNull;
       if (me != null) {
@@ -126,6 +145,7 @@ class _GameScreenState extends State<GameScreen> {
       'countdownSec': snap.countdownSec,
       'players': players.map((p) => p.toJson()).toList(),
       'projectiles': snap.projectiles.map((p) => p.toJson()).toList(),
+      'pickups': snap.pickups.map((pk) => pk.toJson()).toList(),
       'events': snap.events.map((e) => e.toJson()).toList(),
     });
     _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.updateState($jsonPayload);');
@@ -139,9 +159,6 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _pushInput({bool force = false}) {
-    // Convert virtual left joystick (x = right, y = down) into 3D camera-relative world movement!
-    // Forward = -_moveStick.dy along (cos(yaw), sin(yaw))
-    // Strafe Right = +_moveStick.dx along (-sin(yaw), cos(yaw))
     final forward = -_moveStick.dy;
     final strafe = _moveStick.dx;
     final cosY = math.cos(_yaw);
@@ -149,14 +166,19 @@ class _GameScreenState extends State<GameScreen> {
     final worldMoveX = forward * cosY - strafe * sinY;
     final worldMoveY = forward * sinY + strafe * cosY;
 
+    // Sprint automatically when standing & pushing joystick strongly forward
+    final sprinting = _stance == PlayerStance.standing && forward > 0.72 && _moveMag > 0.8;
+
     widget.session.sendInput(
       PlayerInput(
         moveX: worldMoveX.clamp(-1.0, 1.0),
         moveY: worldMoveY.clamp(-1.0, 1.0),
         aimAngle: _yaw,
+        aimPitch: _pitch,
         firing: _fireButtonDown,
         weapon: _weapon,
-        crouching: _crouching,
+        stance: _stance,
+        sprinting: sprinting,
       ),
       forceImmediate: force,
     );
@@ -199,11 +221,12 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {});
   }
 
-  void _handleLookDrag(DragUpdateDetails details) {
-    _unlockAudio();
-    final sens = _scoped ? 0.0024 : 0.0062;
-    _yaw += details.delta.dx * sens;
-    _pitch = (_pitch - details.delta.dy * sens * 0.72).clamp(-0.52, 0.52);
+  void _applyLookDelta(Offset delta) {
+    final sens = _scoped
+        ? (_weapon == WeaponType.sniper ? 0.0020 : 0.0040)
+        : 0.0058;
+    _yaw += delta.dx * sens;
+    _pitch = (_pitch - delta.dy * sens * 0.72).clamp(-0.54, 0.54);
     _sync3dLook();
   }
 
@@ -213,10 +236,94 @@ class _GameScreenState extends State<GameScreen> {
     _webController?.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.setMuted($_muted);');
   }
 
-  Future<void> _confirmLeave() async {
-    await widget.session.leaveSession();
-    if (mounted) {
-      Navigator.of(context).popUntil((r) => r.isFirst);
+  Future<void> _openTacticalMap(AppStrings s) async {
+    final snap = widget.session.latestSnapshot;
+    final isSolo = widget.session.roomConfig?.roomCode == 'SOLO';
+    if (isSolo) widget.session.setPaused(true);
+
+    await showDialog<void>(
+      context: context,
+      builder: (_) => TacticalMapDialog(
+        map: widget.session.currentMap,
+        players: snap?.players ?? const [],
+        pickups: snap?.pickups ?? const [],
+        localPlayerId: widget.session.localPlayerId,
+        localYaw: _yaw,
+        currentWaypoint: _waypoint,
+        activePlan: _activePlan.isEmpty ? s.battlePlans.first : _activePlan,
+        onWaypointChanged: (wp) {
+          setState(() => _waypoint = wp);
+          _sync3dWaypoint(wp);
+        },
+        onPlanChanged: (plan) => setState(() => _activePlan = plan),
+      ),
+    );
+
+    if (isSolo && mounted) widget.session.setPaused(false);
+  }
+
+  Future<void> _openPauseMenu(AppStrings s) async {
+    final isHost = widget.session.isHost;
+    if (isHost) widget.session.setPaused(true);
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: DeltaTheme.surface,
+        title: Row(
+          children: [
+            const Icon(Icons.pause_circle, color: DeltaTheme.sandAccent),
+            const SizedBox(width: 8),
+            Text(s.pausedTitle),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ElevatedButton.icon(
+              onPressed: () => Navigator.of(ctx).pop(),
+              icon: const Icon(Icons.play_arrow),
+              label: Text(s.resumeBtn),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _openTacticalMap(s);
+              },
+              icon: const Icon(Icons.map, color: DeltaTheme.sandAccent),
+              label: Text(s.openMapBtn),
+            ),
+            if (isHost) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  widget.session.finishMatchNow();
+                },
+                icon: const Icon(Icons.emoji_events, color: DeltaTheme.sandAccent),
+                label: Text(s.finishAndScoreBtn),
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await widget.session.leaveSession();
+                if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+              },
+              icon: const Icon(Icons.exit_to_app, color: DeltaTheme.danger),
+              label: Text(s.leaveRoom, style: const TextStyle(color: DeltaTheme.danger)),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (isHost && mounted && widget.session.phase == GamePhase.playing) {
+      widget.session.setPaused(false);
     }
   }
 
@@ -237,155 +344,241 @@ class _GameScreenState extends State<GameScreen> {
 
     final isAlive = me?.alive ?? true;
     final hp = (me?.hp ?? 100).round();
+    final armor = (me?.armor ?? 0).round();
     final kills = me?.kills ?? 0;
+    final score = me?.score ?? 0;
+    final respawnSec = (me?.respawnSec ?? 0).ceil();
+    final isEndless = session.roomConfig?.mode == MatchMode.endless;
     final feed = session.recentFeed;
 
     return PopScope(
       canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _openPauseMenu(s);
+      },
       child: Scaffold(
         backgroundColor: DeltaTheme.bgDark,
         body: Stack(
           children: [
-            // Fullscreen Hardware-Accelerated 3D WebGL Viewport
+            // Fullscreen 3D WebGL Engine
             Positioned.fill(
               child: _webController != null
                   ? IgnorePointer(child: WebViewWidget(controller: _webController!))
                   : const ColoredBox(color: DeltaTheme.bgDark),
             ),
 
-            // Fullscreen FPS Touch-Drag Look Layer (underneath touch buttons!)
+            // Isolated Multi-Touch Look Layer (tracks dedicated pointerId — ZERO aim jerks!)
             if (isAlive)
               Positioned.fill(
-                child: GestureDetector(
+                child: Listener(
                   behavior: HitTestBehavior.translucent,
-                  onTapDown: (_) => _unlockAudio(),
-                  onPanStart: (_) => _unlockAudio(),
-                  onPanUpdate: _handleLookDrag,
+                  onPointerDown: (ev) {
+                    _unlockAudio();
+                    // Only claim pointers on open look zone (not left bottom joystick region)
+                    final sz = MediaQuery.of(context).size;
+                    final inLeftJoystick = ev.position.dx < 175 && ev.position.dy > sz.height - 230;
+                    if (!inLeftJoystick && _lookPointerId == null) {
+                      _lookPointerId = ev.pointer;
+                      _lastLookPos = ev.position;
+                    }
+                  },
+                  onPointerMove: (ev) {
+                    if (ev.pointer == _lookPointerId && _lastLookPos != null) {
+                      _applyLookDelta(ev.position - _lastLookPos!);
+                      _lastLookPos = ev.position;
+                    }
+                  },
+                  onPointerUp: (ev) {
+                    if (ev.pointer == _lookPointerId) {
+                      _lookPointerId = null;
+                      _lastLookPos = null;
+                    }
+                  },
+                  onPointerCancel: (ev) {
+                    if (ev.pointer == _lookPointerId) {
+                      _lookPointerId = null;
+                      _lastLookPos = null;
+                    }
+                  },
                 ),
               ),
 
-            // Top Compact Tactical HUD
+            // Top Tactical HUD (HP + Armor + Score + Kills + Map + Pause + Sound)
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
+                        // HP & Armor bars
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.65),
+                            color: Colors.black.withValues(alpha: 0.7),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: DeltaTheme.border),
                           ),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.favorite, color: DeltaTheme.danger, size: 16),
-                              const SizedBox(width: 6),
-                              SizedBox(
-                                width: 64,
-                                child: LinearProgressIndicator(
-                                  value: (hp / 100.0).clamp(0.0, 1.0),
-                                  minHeight: 7,
-                                  borderRadius: BorderRadius.circular(4),
-                                  backgroundColor: Colors.white12,
-                                  color: hp > 50
-                                      ? DeltaTheme.success
-                                      : (hp > 25 ? DeltaTheme.sandAccent : DeltaTheme.danger),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.favorite, color: DeltaTheme.danger, size: 14),
+                                  const SizedBox(width: 5),
+                                  SizedBox(
+                                    width: 60,
+                                    child: LinearProgressIndicator(
+                                      value: (hp / 100.0).clamp(0.0, 1.0),
+                                      minHeight: 6,
+                                      borderRadius: BorderRadius.circular(3),
+                                      backgroundColor: Colors.white12,
+                                      color: hp > 50
+                                          ? DeltaTheme.success
+                                          : (hp > 25 ? DeltaTheme.sandAccent : DeltaTheme.danger),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text('$hp', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11)),
+                                ],
+                              ),
+                              if (armor > 0) ...[
+                                const SizedBox(height: 3),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.shield, color: Colors.lightBlueAccent, size: 13),
+                                    const SizedBox(width: 5),
+                                    SizedBox(
+                                      width: 60,
+                                      child: LinearProgressIndicator(
+                                        value: (armor / 100.0).clamp(0.0, 1.0),
+                                        minHeight: 5,
+                                        borderRadius: BorderRadius.circular(3),
+                                        backgroundColor: Colors.white12,
+                                        color: Colors.lightBlueAccent,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text('$armor', style: const TextStyle(fontSize: 10, color: Colors.lightBlueAccent)),
+                                  ],
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '$hp',
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-                              ),
+                              ],
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
 
+                        // Score + Kills + Alive Pill
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.65),
+                            color: Colors.black.withValues(alpha: 0.7),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: DeltaTheme.border),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.all_inclusive, color: DeltaTheme.sandAccent, size: 15),
-                              const SizedBox(width: 8),
-                              const Icon(Icons.groups, color: DeltaTheme.success, size: 15),
-                              const SizedBox(width: 4),
+                              const Icon(Icons.stars, color: Color(0xFFFFD54F), size: 15),
+                              const SizedBox(width: 3),
                               Text(
-                                '$aliveCount ${s.aliveLabel}',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                '$score',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12.5,
+                                  color: Color(0xFFFFD54F),
+                                ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 8),
                               const Icon(Icons.military_tech, color: DeltaTheme.sandAccent, size: 15),
                               const SizedBox(width: 2),
-                              Text(
-                                '$kills',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                              ),
+                              Text('$kills', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                              const SizedBox(width: 8),
+                              const Icon(Icons.groups, color: DeltaTheme.success, size: 14),
+                              const SizedBox(width: 2),
+                              Text('$aliveCount', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
                             ],
                           ),
                         ),
 
                         const Spacer(),
 
-                        // Audio Mute / Unmute Button
+                        // Tactical Map & Battle Plan Button
+                        IconButton(
+                          onPressed: () => _openTacticalMap(s),
+                          tooltip: s.openMapBtn,
+                          style: IconButton.styleFrom(
+                            backgroundColor: DeltaTheme.sandAccent.withValues(alpha: 0.88),
+                          ),
+                          icon: const Icon(Icons.map, color: Colors.black, size: 20),
+                        ),
+                        const SizedBox(width: 4),
+
+                        // Mute / Unmute Button
                         IconButton(
                           onPressed: _toggleMute,
-                          style: IconButton.styleFrom(
-                            backgroundColor: Colors.black.withValues(alpha: 0.6),
-                          ),
+                          style: IconButton.styleFrom(backgroundColor: Colors.black.withValues(alpha: 0.65)),
                           icon: Icon(
                             _muted ? Icons.volume_off : Icons.volume_up,
-                            color: _muted ? DeltaTheme.danger : DeltaTheme.sandAccent,
-                            size: 20,
+                            color: _muted ? DeltaTheme.danger : Colors.white,
+                            size: 19,
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
 
-                        // Exit Button
+                        // Pause / Control Match Menu Button
                         IconButton(
-                          onPressed: _confirmLeave,
-                          style: IconButton.styleFrom(
-                            backgroundColor: Colors.black.withValues(alpha: 0.6),
-                          ),
-                          icon: const Icon(Icons.exit_to_app, color: Colors.white70, size: 20),
+                          onPressed: () => _openPauseMenu(s),
+                          style: IconButton.styleFrom(backgroundColor: Colors.black.withValues(alpha: 0.65)),
+                          icon: const Icon(Icons.pause, color: Colors.white, size: 20),
                         ),
                       ],
                     ),
 
+                    if (_activePlan.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: DeltaTheme.olivePrimary.withValues(alpha: 0.78),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${s.battlePlanLabel}: $_activePlan',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+
+                    // Event Feed (Kills & Reward Pickups)
                     if (feed.isNotEmpty) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       for (final entry in feed.take(3))
                         Container(
-                          margin: const EdgeInsets.only(bottom: 4),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          margin: const EdgeInsets.only(bottom: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.65),
+                            color: Colors.black.withValues(alpha: 0.66),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
                             entry.type == 'kill'
-                                ? s.eliminatedEvent(
-                                    entry.actorName ?? '?',
-                                    entry.targetName ?? '?',
-                                  )
-                                : s.disconnectedEvent(entry.actorName ?? '?'),
+                                ? s.eliminatedEvent(entry.actorName ?? '?', entry.targetName ?? '?')
+                                : (entry.type == 'pickup'
+                                    ? s.pickupEvent(entry.actorName ?? '?', entry.targetName)
+                                    : s.disconnectedEvent(entry.actorName ?? '?')),
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w700,
-                              color: entry.type == 'kill'
-                                  ? DeltaTheme.sandAccent
-                                  : DeltaTheme.textSecondary,
+                              color: entry.type == 'pickup'
+                                  ? const Color(0xFFFFD54F)
+                                  : (entry.type == 'kill'
+                                      ? DeltaTheme.sandAccent
+                                      : DeltaTheme.textSecondary),
                             ),
                           ),
                         ),
@@ -418,9 +611,7 @@ class _GameScreenState extends State<GameScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        snap.countdownSec > 0.2
-                            ? '${snap.countdownSec.ceil()}'
-                            : s.fightGo,
+                        snap.countdownSec > 0.2 ? '${snap.countdownSec.ceil()}' : s.fightGo,
                         style: const TextStyle(
                           fontSize: 58,
                           fontWeight: FontWeight.w900,
@@ -432,20 +623,23 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
 
-            // Eliminated Spectator Banner OR FPS Touch Controls
+            // Eliminated / Respawning Banner OR Pro FPS Controls
             if (!isAlive)
               Align(
                 alignment: Alignment.bottomCenter,
                 child: SafeArea(
                   child: Container(
-                    margin: const EdgeInsets.only(bottom: 24),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    margin: const EdgeInsets.only(bottom: 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
                     decoration: BoxDecoration(
-                      color: DeltaTheme.danger.withValues(alpha: 0.85),
+                      color: (isEndless ? DeltaTheme.olivePrimary : DeltaTheme.danger)
+                          .withValues(alpha: 0.9),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
-                      s.eliminatedBanner,
+                      isEndless && respawnSec > 0
+                          ? s.respawningBanner(respawnSec)
+                          : s.eliminatedBanner,
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
@@ -462,35 +656,40 @@ class _GameScreenState extends State<GameScreen> {
                   child: TacticalTouchControls(
                     activeWeapon: _weapon,
                     cooldownRemaining: me?.cooldownRemaining ?? 0,
-                    crouching: _crouching,
+                    stance: _stance,
                     hidden: me?.hidden ?? false,
                     scoped: _scoped,
-                    onMoveChanged: (delta) {
+                    onMoveChanged: (delta, mag) {
                       _unlockAudio();
                       _moveStick = delta;
+                      _moveMag = mag;
                     },
                     onFireButtonChanged: (pressed) {
                       _unlockAudio();
                       _fireButtonDown = pressed;
                       _pushInput(force: true);
                     },
-                    onSwitchWeapon: () {
+                    onFireDragAim: (details) {
+                      _unlockAudio();
+                      _applyLookDelta(details.delta);
+                    },
+                    onSelectWeapon: (w) {
                       _unlockAudio();
                       setState(() {
-                        _weapon = _weapon.next;
-                        if (_weapon != WeaponType.sniper) _scoped = false;
+                        _weapon = w;
+                        if (!WeaponSpec.of(w).supportsScope) _scoped = false;
                       });
                       _sync3dLook();
                       _pushInput(force: true);
                     },
-                    onToggleCrouch: () {
+                    onSelectStance: (st) {
                       _unlockAudio();
-                      setState(() => _crouching = !_crouching);
+                      setState(() => _stance = st);
                       _pushInput(force: true);
                     },
                     onToggleScope: () {
                       _unlockAudio();
-                      if (_weapon == WeaponType.sniper) {
+                      if (WeaponSpec.of(_weapon).supportsScope) {
                         setState(() => _scoped = !_scoped);
                         _sync3dLook();
                       }

@@ -2,10 +2,17 @@ import 'dart:math' as math;
 
 enum ObstacleType {
   wall,
+  house,
   crate,
   rock,
   bush,
+  trench,
+  platform,
+  ramp,
 }
+
+/// Direction a walkable ramp rises toward (+x, -x, +y, -y).
+enum RampDir { none, posX, negX, posY, negY }
 
 class MapObstacle {
   final double x;
@@ -13,7 +20,9 @@ class MapObstacle {
   final double width;
   final double height;
   final ObstacleType type;
-  final double height3d; // Vertical 3D height in world units
+  final double height3d; // Positive height for walls/houses/platforms, negative depth for trenches
+  final RampDir rampDir;
+  final String? label;
 
   const MapObstacle({
     required this.x,
@@ -22,6 +31,8 @@ class MapObstacle {
     required this.height,
     required this.type,
     this.height3d = 42.0,
+    this.rampDir = RampDir.none,
+    this.label,
   });
 
   double get right => x + width;
@@ -29,10 +40,15 @@ class MapObstacle {
   double get centerX => x + width / 2;
   double get centerY => y + height / 2;
 
-  bool get blocksMovement => type != ObstacleType.bush;
-  bool get blocksBullets => type != ObstacleType.bush;
-  bool get blocksVision => type != ObstacleType.bush;
-  bool get isHidingSpot => type == ObstacleType.bush;
+  bool get blocksMovement =>
+      type == ObstacleType.wall ||
+      type == ObstacleType.house ||
+      type == ObstacleType.crate ||
+      type == ObstacleType.rock;
+
+  bool get blocksBullets => blocksMovement;
+  bool get blocksVision => blocksMovement;
+  bool get isHidingSpot => type == ObstacleType.bush || type == ObstacleType.trench;
 
   bool containsPoint(double px, double py) =>
       px >= x && px <= right && py >= y && py <= bottom;
@@ -44,6 +60,8 @@ class MapObstacle {
         'h': height,
         't': type.name,
         'h3d': height3d,
+        if (rampDir != RampDir.none) 'rd': rampDir.name,
+        if (label != null) 'lb': label,
       };
 }
 
@@ -55,6 +73,14 @@ class SpawnPoint {
   const SpawnPoint(this.x, this.y, this.facingAngle);
 }
 
+class PickupSpawnPoint {
+  final double x;
+  final double y;
+  final String preferredType; // gold, medkit, armor, boost
+
+  const PickupSpawnPoint(this.x, this.y, this.preferredType);
+}
+
 class GameMap {
   final String id;
   final double width;
@@ -63,6 +89,7 @@ class GameMap {
   final int gridColorHex;
   final List<MapObstacle> obstacles;
   final List<SpawnPoint> spawns;
+  final List<PickupSpawnPoint> pickupSpawns;
 
   const GameMap({
     required this.id,
@@ -72,26 +99,61 @@ class GameMap {
     required this.gridColorHex,
     required this.obstacles,
     required this.spawns,
+    required this.pickupSpawns,
   });
 
-  /// Deterministic 3D terrain elevation shared identically between Dart & Three.js!
+  /// Deterministic base 3D terrain elevation shared identically between Dart & Three.js.
   double terrainHeight(double x, double y) {
     if (id == 'old_depot') {
-      // Gently sloping concrete depot yard with raised rocky perimeter edges
       final nx = (x - width * 0.5) / (width * 0.5);
       final ny = (y - height * 0.5) / (height * 0.5);
-      final edge = math.max(0.0, (nx * nx + ny * ny) - 0.55);
-      return edge * 18.0 + math.sin(x * 0.008) * math.cos(y * 0.009) * 3.5;
+      final edge = math.max(0.0, (nx * nx + ny * ny) - 0.58);
+      return edge * 24.0 + math.sin(x * 0.0045) * math.cos(y * 0.005) * 4.5;
     }
-    // Desert Valley: natural rolling sand dunes & ridge hills
-    final h1 = math.sin(x * 0.0065) * math.cos(y * 0.0075) * 14.0;
-    final h2 = math.sin((x + y) * 0.0042) * 8.0;
-    final h3 = math.cos(x * 0.015 - y * 0.012) * 3.0;
-    // Keep central compound slightly flatter for clean building foundations
-    final dx = (x - width * 0.5) / 260.0;
-    final dy = (y - height * 0.5) / 200.0;
-    final centerFlat = (dx * dx + dy * dy).clamp(0.15, 1.0);
+    // Expanded Desert Valley: natural rolling dunes, ridgelines & valley basin
+    final h1 = math.sin(x * 0.0042) * math.cos(y * 0.0048) * 18.0;
+    final h2 = math.sin((x + y) * 0.0028) * 10.0;
+    final h3 = math.cos(x * 0.011 - y * 0.009) * 3.5;
+    final dx = (x - width * 0.5) / 520.0;
+    final dy = (y - height * 0.5) / 400.0;
+    final centerFlat = (dx * dx + dy * dy).clamp(0.18, 1.0);
     return (h1 + h2 + h3) * centerFlat;
+  }
+
+  /// Exact walkable vertical height including platforms, sloped ramps, and dug-out trenches!
+  double surfaceHeight(double x, double y) {
+    var base = terrainHeight(x, y);
+    for (final obs in obstacles) {
+      if (!obs.containsPoint(x, y)) continue;
+      if (obs.type == ObstacleType.platform) {
+        return base + obs.height3d;
+      }
+      if (obs.type == ObstacleType.ramp) {
+        double frac = 0.0;
+        switch (obs.rampDir) {
+          case RampDir.posX:
+            frac = ((x - obs.x) / obs.width).clamp(0.0, 1.0);
+            break;
+          case RampDir.negX:
+            frac = (1.0 - (x - obs.x) / obs.width).clamp(0.0, 1.0);
+            break;
+          case RampDir.posY:
+            frac = ((y - obs.y) / obs.height).clamp(0.0, 1.0);
+            break;
+          case RampDir.negY:
+            frac = (1.0 - (y - obs.y) / obs.height).clamp(0.0, 1.0);
+            break;
+          case RampDir.none:
+            frac = 0.5;
+            break;
+        }
+        return base + obs.height3d * frac;
+      }
+      if (obs.type == ObstacleType.trench) {
+        return base - obs.height3d.abs();
+      }
+    }
+    return base;
   }
 
   Map<String, dynamic> toJson() => {
@@ -101,7 +163,6 @@ class GameMap {
         'obstacles': obstacles.map((o) => o.toJson()).toList(),
       };
 
-  /// Returns true if (x, y) is inside any hiding spot (bush/foliage).
   bool isInsideHidingSpot(double x, double y) {
     for (final obs in obstacles) {
       if (obs.isHidingSpot && obs.containsPoint(x, y)) {
@@ -111,7 +172,15 @@ class GameMap {
     return false;
   }
 
-  /// Checks unobstructed Line of Sight between two points against solid obstacles.
+  bool isInsideTrench(double x, double y) {
+    for (final obs in obstacles) {
+      if (obs.type == ObstacleType.trench && obs.containsPoint(x, y)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool hasLineOfSight(double x1, double y1, double x2, double y2) {
     for (final obs in obstacles) {
       if (!obs.blocksVision) continue;
@@ -122,7 +191,6 @@ class GameMap {
     return true;
   }
 
-  /// Checks whether a bullet segment hits a solid obstacle; returns fraction t in [0,1] or null.
   double? firstBulletObstacleHit(double x1, double y1, double x2, double y2) {
     double? bestT;
     for (final obs in obstacles) {
@@ -135,12 +203,11 @@ class GameMap {
     return bestT;
   }
 
-  /// Resolves circle position against map boundaries and solid obstacles.
   (double, double) resolvePlayerPosition(double x, double y, double radius) {
-    var nx = x.clamp(radius + 24, width - radius - 24);
-    var ny = y.clamp(radius + 24, height - radius - 24);
+    var nx = x.clamp(radius + 32, width - radius - 32);
+    var ny = y.clamp(radius + 32, height - radius - 32);
 
-    for (var iter = 0; iter < 2; iter++) {
+    for (var iter = 0; iter < 3; iter++) {
       for (final obs in obstacles) {
         if (!obs.blocksMovement) continue;
         final closestX = nx.clamp(obs.x, obs.right);
@@ -174,8 +241,8 @@ class GameMap {
       }
     }
 
-    nx = nx.clamp(radius + 24, width - radius - 24);
-    ny = ny.clamp(radius + 24, height - radius - 24);
+    nx = nx.clamp(radius + 32, width - radius - 32);
+    ny = ny.clamp(radius + 32, height - radius - 32);
     return (nx, ny);
   }
 
@@ -246,123 +313,192 @@ class GameMap {
     return allMaps.firstWhere((m) => m.id == id, orElse: () => desertOutpost);
   }
 
-  /// Map 1: Open Desert Valley — rolling dunes, military bunker walls, crates, desert boulders & foliage.
+  /// Map 1: Expanded Open Desert Village & Military Valley (2400 x 1800)
+  /// Houses, military base compound, dug-out trenches, elevated sniper platforms & ramps,
+  /// tactical sandbag corridors, boulders, oasis bushes & reward drop zones!
   static const GameMap desertOutpost = GameMap(
     id: 'desert_outpost',
-    width: 1200,
-    height: 800,
-    groundColorHex: 0xFFC2A373,
-    gridColorHex: 0xFFA6895B,
+    width: 2400,
+    height: 1800,
+    groundColorHex: 0xFFC5A370,
+    gridColorHex: 0xFFA48453,
     spawns: [
-      SpawnPoint(90, 90, 0.7),
-      SpawnPoint(1110, 90, 2.4),
-      SpawnPoint(90, 710, -0.7),
-      SpawnPoint(1110, 710, -2.4),
-      SpawnPoint(600, 80, 1.57),
-      SpawnPoint(600, 720, -1.57),
-      SpawnPoint(90, 400, 0.0),
-      SpawnPoint(1110, 400, 3.14),
+      SpawnPoint(180, 180, 0.7),
+      SpawnPoint(2220, 180, 2.4),
+      SpawnPoint(180, 1620, -0.7),
+      SpawnPoint(2220, 1620, -2.4),
+      SpawnPoint(1200, 160, 1.57),
+      SpawnPoint(1200, 1640, -1.57),
+      SpawnPoint(160, 900, 0.0),
+      SpawnPoint(2240, 900, 3.14),
+    ],
+    pickupSpawns: [
+      PickupSpawnPoint(1200, 900, 'gold'),      // Central sniper tower plaza
+      PickupSpawnPoint(560, 480, 'medkit'),     // North-west house courtyard
+      PickupSpawnPoint(1840, 480, 'armor'),     // North-east barracks
+      PickupSpawnPoint(560, 1320, 'boost'),     // South-west village
+      PickupSpawnPoint(1840, 1320, 'gold'),     // South-east supply outpost
+      PickupSpawnPoint(1200, 460, 'armor'),     // North trench line
+      PickupSpawnPoint(1200, 1340, 'medkit'),   // South trench line
+      PickupSpawnPoint(780, 900, 'gold'),       // West corridor
+      PickupSpawnPoint(1620, 900, 'boost'),     // East corridor
+      PickupSpawnPoint(340, 900, 'medkit'),     // West ridge platform
+      PickupSpawnPoint(2060, 900, 'armor'),     // East ridge platform
     ],
     obstacles: [
-      // Low canyon perimeter barriers (tall open sky & mountain vista beyond!)
-      MapObstacle(x: 0, y: 0, width: 1200, height: 24, type: ObstacleType.wall, height3d: 36),
-      MapObstacle(x: 0, y: 776, width: 1200, height: 24, type: ObstacleType.wall, height3d: 36),
-      MapObstacle(x: 0, y: 0, width: 24, height: 800, type: ObstacleType.wall, height3d: 36),
-      MapObstacle(x: 1176, y: 0, width: 24, height: 800, type: ObstacleType.wall, height3d: 36),
+      // Perimeter canyon walls
+      MapObstacle(x: 0, y: 0, width: 2400, height: 30, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 0, y: 1770, width: 2400, height: 30, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 0, y: 0, width: 30, height: 1800, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 2370, y: 0, width: 30, height: 1800, type: ObstacleType.wall, height3d: 44),
 
-      // Central military desert compound walls
-      MapObstacle(x: 470, y: 290, width: 110, height: 26, type: ObstacleType.wall, height3d: 56),
-      MapObstacle(x: 620, y: 290, width: 110, height: 26, type: ObstacleType.wall, height3d: 56),
-      MapObstacle(x: 470, y: 484, width: 110, height: 26, type: ObstacleType.wall, height3d: 56),
-      MapObstacle(x: 620, y: 484, width: 110, height: 26, type: ObstacleType.wall, height3d: 56),
+      // --- CENTRAL ELEVATED COMMAND PLATFORM + 4 WALKABLE RAMPS ---
+      MapObstacle(x: 1090, y: 790, width: 220, height: 220, type: ObstacleType.platform, height3d: 28, label: 'منصة القيادة'),
+      MapObstacle(x: 990, y: 855, width: 100, height: 90, type: ObstacleType.ramp, height3d: 28, rampDir: RampDir.posX),
+      MapObstacle(x: 1310, y: 855, width: 100, height: 90, type: ObstacleType.ramp, height3d: 28, rampDir: RampDir.negX),
+      MapObstacle(x: 1155, y: 690, width: 90, height: 100, type: ObstacleType.ramp, height3d: 28, rampDir: RampDir.posY),
+      MapObstacle(x: 1155, y: 1010, width: 90, height: 100, type: ObstacleType.ramp, height3d: 28, rampDir: RampDir.negY),
 
-      // Corner outpost bastions
-      MapObstacle(x: 210, y: 170, width: 130, height: 26, type: ObstacleType.wall, height3d: 48),
-      MapObstacle(x: 210, y: 170, width: 26, height: 110, type: ObstacleType.wall, height3d: 48),
-      MapObstacle(x: 860, y: 170, width: 130, height: 26, type: ObstacleType.wall, height3d: 48),
-      MapObstacle(x: 964, y: 170, width: 26, height: 110, type: ObstacleType.wall, height3d: 48),
-      MapObstacle(x: 210, y: 604, width: 130, height: 26, type: ObstacleType.wall, height3d: 48),
-      MapObstacle(x: 210, y: 520, width: 26, height: 110, type: ObstacleType.wall, height3d: 48),
-      MapObstacle(x: 860, y: 604, width: 130, height: 26, type: ObstacleType.wall, height3d: 48),
-      MapObstacle(x: 964, y: 520, width: 26, height: 110, type: ObstacleType.wall, height3d: 48),
+      // --- WEST & EAST SNIPER WATCH PLATFORMS WITH RAMPS ---
+      MapObstacle(x: 270, y: 820, width: 140, height: 160, type: ObstacleType.platform, height3d: 32, label: 'منصة الغرب'),
+      MapObstacle(x: 410, y: 860, width: 100, height: 80, type: ObstacleType.ramp, height3d: 32, rampDir: RampDir.negX),
+      MapObstacle(x: 1990, y: 820, width: 140, height: 160, type: ObstacleType.platform, height3d: 32, label: 'منصة الشرق'),
+      MapObstacle(x: 1890, y: 860, width: 100, height: 80, type: ObstacleType.ramp, height3d: 32, rampDir: RampDir.posX),
 
-      // Wooden military supply crate stacks
-      MapObstacle(x: 568, y: 368, width: 64, height: 64, type: ObstacleType.crate, height3d: 32),
-      MapObstacle(x: 340, y: 365, width: 52, height: 70, type: ObstacleType.crate, height3d: 28),
-      MapObstacle(x: 808, y: 365, width: 52, height: 70, type: ObstacleType.crate, height3d: 28),
-      MapObstacle(x: 440, y: 150, width: 56, height: 48, type: ObstacleType.crate, height3d: 26),
-      MapObstacle(x: 704, y: 602, width: 56, height: 48, type: ObstacleType.crate, height3d: 26),
+      // --- DUG-OUT MILITARY TRENCHES (خنادق للحماية والتسلل) ---
+      MapObstacle(x: 860, y: 425, width: 680, height: 74, type: ObstacleType.trench, height3d: 16, label: 'خندق الشمال'),
+      MapObstacle(x: 860, y: 1300, width: 680, height: 74, type: ObstacleType.trench, height3d: 16, label: 'خندق الجنوب'),
+      MapObstacle(x: 680, y: 740, width: 72, height: 320, type: ObstacleType.trench, height3d: 16),
+      MapObstacle(x: 1648, y: 740, width: 72, height: 320, type: ObstacleType.trench, height3d: 16),
 
-      // Natural sandstone boulders
-      MapObstacle(x: 155, y: 365, width: 56, height: 56, type: ObstacleType.rock, height3d: 42),
-      MapObstacle(x: 989, y: 365, width: 56, height: 56, type: ObstacleType.rock, height3d: 42),
-      MapObstacle(x: 700, y: 145, width: 58, height: 52, type: ObstacleType.rock, height3d: 38),
-      MapObstacle(x: 440, y: 600, width: 58, height: 52, type: ObstacleType.rock, height3d: 38),
+      // --- DESERT HOUSES & MILITARY FACILITIES (بيوت ومنشآت) ---
+      MapObstacle(x: 340, y: 260, width: 190, height: 150, type: ObstacleType.house, height3d: 88, label: 'مبنى الشمال الغربي'),
+      MapObstacle(x: 620, y: 250, width: 150, height: 120, type: ObstacleType.house, height3d: 72),
+      MapObstacle(x: 1870, y: 260, width: 190, height: 150, type: ObstacleType.house, height3d: 88, label: 'ثكنة الشمال الشرقي'),
+      MapObstacle(x: 1630, y: 250, width: 150, height: 120, type: ObstacleType.house, height3d: 72),
+      MapObstacle(x: 340, y: 1390, width: 190, height: 150, type: ObstacleType.house, height3d: 88, label: 'منازل الجنوب الغربي'),
+      MapObstacle(x: 620, y: 1430, width: 150, height: 120, type: ObstacleType.house, height3d: 72),
+      MapObstacle(x: 1870, y: 1390, width: 190, height: 150, type: ObstacleType.house, height3d: 88, label: 'مركز الإمداد'),
+      MapObstacle(x: 1630, y: 1430, width: 150, height: 120, type: ObstacleType.house, height3d: 72),
 
-      // Dense desert shrubs / stealth hiding spots
-      MapObstacle(x: 260, y: 225, width: 90, height: 78, type: ObstacleType.bush, height3d: 26),
-      MapObstacle(x: 850, y: 225, width: 90, height: 78, type: ObstacleType.bush, height3d: 26),
-      MapObstacle(x: 260, y: 495, width: 90, height: 78, type: ObstacleType.bush, height3d: 26),
-      MapObstacle(x: 850, y: 495, width: 90, height: 78, type: ObstacleType.bush, height3d: 26),
-      MapObstacle(x: 555, y: 155, width: 90, height: 72, type: ObstacleType.bush, height3d: 26),
-      MapObstacle(x: 555, y: 573, width: 90, height: 72, type: ObstacleType.bush, height3d: 26),
-      MapObstacle(x: 390, y: 350, width: 65, height: 95, type: ObstacleType.bush, height3d: 26),
-      MapObstacle(x: 745, y: 350, width: 65, height: 95, type: ObstacleType.bush, height3d: 26),
+      // --- TACTICAL CORRIDOR WALLS & COMPOUND GATES (ممرات وجدران حماية) ---
+      MapObstacle(x: 920, y: 580, width: 210, height: 28, type: ObstacleType.wall, height3d: 52),
+      MapObstacle(x: 1270, y: 580, width: 210, height: 28, type: ObstacleType.wall, height3d: 52),
+      MapObstacle(x: 920, y: 1192, width: 210, height: 28, type: ObstacleType.wall, height3d: 52),
+      MapObstacle(x: 1270, y: 1192, width: 210, height: 28, type: ObstacleType.wall, height3d: 52),
+      MapObstacle(x: 840, y: 660, width: 28, height: 160, type: ObstacleType.wall, height3d: 48),
+      MapObstacle(x: 840, y: 980, width: 28, height: 160, type: ObstacleType.wall, height3d: 48),
+      MapObstacle(x: 1532, y: 660, width: 28, height: 160, type: ObstacleType.wall, height3d: 48),
+      MapObstacle(x: 1532, y: 980, width: 28, height: 160, type: ObstacleType.wall, height3d: 48),
+
+      // Outer corridor sandbag barriers
+      MapObstacle(x: 490, y: 590, width: 140, height: 26, type: ObstacleType.wall, height3d: 36),
+      MapObstacle(x: 1770, y: 590, width: 140, height: 26, type: ObstacleType.wall, height3d: 36),
+      MapObstacle(x: 490, y: 1184, width: 140, height: 26, type: ObstacleType.wall, height3d: 36),
+      MapObstacle(x: 1770, y: 1184, width: 140, height: 26, type: ObstacleType.wall, height3d: 36),
+
+      // --- MILITARY SUPPLY CRATES ---
+      MapObstacle(x: 560, y: 740, width: 62, height: 58, type: ObstacleType.crate, height3d: 32),
+      MapObstacle(x: 1778, y: 740, width: 62, height: 58, type: ObstacleType.crate, height3d: 32),
+      MapObstacle(x: 560, y: 1002, width: 62, height: 58, type: ObstacleType.crate, height3d: 32),
+      MapObstacle(x: 1778, y: 1002, width: 62, height: 58, type: ObstacleType.crate, height3d: 32),
+      MapObstacle(x: 1020, y: 250, width: 70, height: 56, type: ObstacleType.crate, height3d: 34),
+      MapObstacle(x: 1310, y: 1494, width: 70, height: 56, type: ObstacleType.crate, height3d: 34),
+
+      // --- NATURAL SANDSTONE ROCK OUTCROPS ---
+      MapObstacle(x: 240, y: 560, width: 76, height: 68, type: ObstacleType.rock, height3d: 48),
+      MapObstacle(x: 2084, y: 560, width: 76, height: 68, type: ObstacleType.rock, height3d: 48),
+      MapObstacle(x: 240, y: 1172, width: 76, height: 68, type: ObstacleType.rock, height3d: 48),
+      MapObstacle(x: 2084, y: 1172, width: 76, height: 68, type: ObstacleType.rock, height3d: 48),
+      MapObstacle(x: 1310, y: 240, width: 74, height: 64, type: ObstacleType.rock, height3d: 44),
+      MapObstacle(x: 1020, y: 1496, width: 74, height: 64, type: ObstacleType.rock, height3d: 44),
+
+      // --- OASIS BUSHES & STEALTH HIDING ZONES ---
+      MapObstacle(x: 420, y: 460, width: 100, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 1880, y: 460, width: 100, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 420, y: 1256, width: 100, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 1880, y: 1256, width: 100, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 910, y: 840, width: 75, height: 120, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 1415, y: 840, width: 75, height: 120, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 1150, y: 270, width: 100, height: 86, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 1150, y: 1444, width: 100, height: 86, type: ObstacleType.bush, height3d: 28),
     ],
   );
 
-  /// Map 2: Industrial Tactical Depot — shipping containers, concrete walls, sniper lanes & foliage.
+  /// Map 2: Expanded Industrial Military Port & Fortified Depot (2400 x 1800)
   static const GameMap oldDepot = GameMap(
     id: 'old_depot',
-    width: 1200,
-    height: 800,
-    groundColorHex: 0xFF4B524E,
-    gridColorHex: 0xFF3E4541,
+    width: 2400,
+    height: 1800,
+    groundColorHex: 0xFF4A524E,
+    gridColorHex: 0xFF39413D,
     spawns: [
-      SpawnPoint(85, 85, 0.5),
-      SpawnPoint(1115, 85, 2.6),
-      SpawnPoint(85, 715, -0.5),
-      SpawnPoint(1115, 715, -2.6),
-      SpawnPoint(400, 80, 1.57),
-      SpawnPoint(800, 720, -1.57),
-      SpawnPoint(85, 420, 0.0),
-      SpawnPoint(1115, 380, 3.14),
+      SpawnPoint(180, 180, 0.5),
+      SpawnPoint(2220, 180, 2.6),
+      SpawnPoint(180, 1620, -0.5),
+      SpawnPoint(2220, 1620, -2.6),
+      SpawnPoint(800, 150, 1.57),
+      SpawnPoint(1600, 1650, -1.57),
+      SpawnPoint(160, 900, 0.0),
+      SpawnPoint(2240, 900, 3.14),
+    ],
+    pickupSpawns: [
+      PickupSpawnPoint(1200, 900, 'gold'),
+      PickupSpawnPoint(600, 440, 'armor'),
+      PickupSpawnPoint(1800, 440, 'medkit'),
+      PickupSpawnPoint(600, 1360, 'gold'),
+      PickupSpawnPoint(1800, 1360, 'boost'),
+      PickupSpawnPoint(1200, 380, 'boost'),
+      PickupSpawnPoint(1200, 1420, 'armor'),
+      PickupSpawnPoint(420, 900, 'medkit'),
+      PickupSpawnPoint(1980, 900, 'gold'),
     ],
     obstacles: [
-      // Perimeter concrete walls
-      MapObstacle(x: 0, y: 0, width: 1200, height: 24, type: ObstacleType.wall, height3d: 40),
-      MapObstacle(x: 0, y: 776, width: 1200, height: 24, type: ObstacleType.wall, height3d: 40),
-      MapObstacle(x: 0, y: 0, width: 24, height: 800, type: ObstacleType.wall, height3d: 40),
-      MapObstacle(x: 1176, y: 0, width: 24, height: 800, type: ObstacleType.wall, height3d: 40),
+      MapObstacle(x: 0, y: 0, width: 2400, height: 30, type: ObstacleType.wall, height3d: 48),
+      MapObstacle(x: 0, y: 1770, width: 2400, height: 30, type: ObstacleType.wall, height3d: 48),
+      MapObstacle(x: 0, y: 0, width: 30, height: 1800, type: ObstacleType.wall, height3d: 48),
+      MapObstacle(x: 2370, y: 0, width: 30, height: 1800, type: ObstacleType.wall, height3d: 48),
 
-      // Tall concrete depot walls
-      MapObstacle(x: 240, y: 150, width: 28, height: 210, type: ObstacleType.wall, height3d: 62),
-      MapObstacle(x: 240, y: 460, width: 28, height: 190, type: ObstacleType.wall, height3d: 62),
-      MapObstacle(x: 932, y: 150, width: 28, height: 190, type: ObstacleType.wall, height3d: 62),
-      MapObstacle(x: 932, y: 440, width: 28, height: 210, type: ObstacleType.wall, height3d: 62),
+      // Elevated Skybridge Catwalk across the middle depot!
+      MapObstacle(x: 1020, y: 820, width: 360, height: 160, type: ObstacleType.platform, height3d: 34, label: 'جسر المراقبة'),
+      MapObstacle(x: 900, y: 855, width: 120, height: 90, type: ObstacleType.ramp, height3d: 34, rampDir: RampDir.posX),
+      MapObstacle(x: 1380, y: 855, width: 120, height: 90, type: ObstacleType.ramp, height3d: 34, rampDir: RampDir.negX),
 
-      // Mid compound concrete dividers
-      MapObstacle(x: 450, y: 210, width: 300, height: 28, type: ObstacleType.wall, height3d: 54),
-      MapObstacle(x: 450, y: 562, width: 300, height: 28, type: ObstacleType.wall, height3d: 54),
+      // North & South Concrete Drainage Trenches
+      MapObstacle(x: 780, y: 340, width: 840, height: 76, type: ObstacleType.trench, height3d: 18),
+      MapObstacle(x: 780, y: 1384, width: 840, height: 76, type: ObstacleType.trench, height3d: 18),
 
-      // Steel shipping containers & cargo stacks
-      MapObstacle(x: 410, y: 345, width: 72, height: 55, type: ObstacleType.crate, height3d: 42),
-      MapObstacle(x: 718, y: 400, width: 72, height: 55, type: ObstacleType.crate, height3d: 42),
-      MapObstacle(x: 565, y: 365, width: 70, height: 70, type: ObstacleType.crate, height3d: 46),
-      MapObstacle(x: 110, y: 270, width: 64, height: 52, type: ObstacleType.crate, height3d: 38),
-      MapObstacle(x: 1026, y: 478, width: 64, height: 52, type: ObstacleType.crate, height3d: 38),
+      // Industrial Warehouses & Hangars
+      MapObstacle(x: 260, y: 240, width: 240, height: 170, type: ObstacleType.house, height3d: 96, label: 'مستودع A'),
+      MapObstacle(x: 1900, y: 240, width: 240, height: 170, type: ObstacleType.house, height3d: 96, label: 'مستودع B'),
+      MapObstacle(x: 260, y: 1390, width: 240, height: 170, type: ObstacleType.house, height3d: 96, label: 'مستودع C'),
+      MapObstacle(x: 1900, y: 1390, width: 240, height: 170, type: ObstacleType.house, height3d: 96, label: 'مستودع D'),
 
-      // Granite boulders / blast blocks
-      MapObstacle(x: 340, y: 630, width: 62, height: 52, type: ObstacleType.rock, height3d: 38),
-      MapObstacle(x: 798, y: 118, width: 62, height: 52, type: ObstacleType.rock, height3d: 38),
+      // Shipping Container Lanes & Corridors
+      MapObstacle(x: 680, y: 580, width: 190, height: 64, type: ObstacleType.crate, height3d: 48),
+      MapObstacle(x: 1530, y: 580, width: 190, height: 64, type: ObstacleType.crate, height3d: 48),
+      MapObstacle(x: 680, y: 1156, width: 190, height: 64, type: ObstacleType.crate, height3d: 48),
+      MapObstacle(x: 1530, y: 1156, width: 190, height: 64, type: ObstacleType.crate, height3d: 48),
+      MapObstacle(x: 340, y: 740, width: 72, height: 160, type: ObstacleType.crate, height3d: 48),
+      MapObstacle(x: 1988, y: 900, width: 72, height: 160, type: ObstacleType.crate, height3d: 48),
 
-      // Overgrown ambush bushes
-      MapObstacle(x: 130, y: 510, width: 88, height: 82, type: ObstacleType.bush, height3d: 28),
-      MapObstacle(x: 982, y: 205, width: 88, height: 82, type: ObstacleType.bush, height3d: 28),
-      MapObstacle(x: 310, y: 140, width: 92, height: 74, type: ObstacleType.bush, height3d: 28),
-      MapObstacle(x: 798, y: 585, width: 92, height: 74, type: ObstacleType.bush, height3d: 28),
-      MapObstacle(x: 555, y: 260, width: 90, height: 72, type: ObstacleType.bush, height3d: 28),
-      MapObstacle(x: 555, y: 468, width: 90, height: 72, type: ObstacleType.bush, height3d: 28),
+      // Fortified Concrete Walls
+      MapObstacle(x: 1040, y: 520, width: 320, height: 30, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 1040, y: 1250, width: 320, height: 30, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 560, y: 780, width: 30, height: 240, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 1810, y: 780, width: 30, height: 240, type: ObstacleType.wall, height3d: 54),
+
+      // Rocks & Blast Blocks
+      MapObstacle(x: 1165, y: 180, width: 74, height: 64, type: ObstacleType.rock, height3d: 42),
+      MapObstacle(x: 1165, y: 1556, width: 74, height: 64, type: ObstacleType.rock, height3d: 42),
+
+      // Overgrown Tactical Foliage
+      MapObstacle(x: 500, y: 450, width: 100, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 1800, y: 450, width: 100, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 500, y: 1266, width: 100, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 1800, y: 1266, width: 100, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 780, y: 840, width: 88, height: 120, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 1532, y: 840, width: 88, height: 120, type: ObstacleType.bush, height3d: 28),
     ],
   );
 }

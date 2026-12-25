@@ -1,35 +1,24 @@
 import 'dart:math' as math;
 
-/// The 3 simple weapons in Delta Local Force.
+/// Expanded 6-weapon tactical arsenal for Delta Local Force 3D.
 enum WeaponType {
+  assault,
   sniper,
+  smg,
+  shotgun,
   pistol,
   knife;
 
   String get id => name;
 
   static WeaponType fromId(String? id) {
-    switch (id) {
-      case 'sniper':
-        return WeaponType.sniper;
-      case 'knife':
-        return WeaponType.knife;
-      case 'pistol':
-      default:
-        return WeaponType.pistol;
+    for (final w in values) {
+      if (w.name == id) return w;
     }
+    return WeaponType.assault;
   }
 
-  WeaponType get next {
-    switch (this) {
-      case WeaponType.pistol:
-        return WeaponType.sniper;
-      case WeaponType.sniper:
-        return WeaponType.knife;
-      case WeaponType.knife:
-        return WeaponType.pistol;
-    }
-  }
+  WeaponType get next => values[(index + 1) % values.length];
 }
 
 class WeaponSpec {
@@ -38,9 +27,14 @@ class WeaponSpec {
   final double range;
   final double cooldownSec;
   final double projectileSpeed; // 0 for melee
-  final double meleeHalfAngleRad; // non-zero for knife
-  final double postShotSlowSec; // slowdown after shot (used by sniper)
+  final int pellets; // >1 for shotgun spread
+  final double spreadRad; // angular inaccuracy / pellet cone
+  final double meleeHalfAngleRad;
+  final double postShotSlowSec;
   final double postShotSpeedFactor;
+  final double moveSpeedBonus; // e.g. faster movement with knife/SMG
+  final bool supportsScope;
+  final double scopeFov;
 
   const WeaponSpec({
     required this.type,
@@ -48,37 +42,81 @@ class WeaponSpec {
     required this.range,
     required this.cooldownSec,
     required this.projectileSpeed,
+    this.pellets = 1,
+    this.spreadRad = 0.0,
     this.meleeHalfAngleRad = 0,
     this.postShotSlowSec = 0,
     this.postShotSpeedFactor = 1.0,
+    this.moveSpeedBonus = 1.0,
+    this.supportsScope = false,
+    this.scopeFov = 72,
   });
 
   bool get isMelee => projectileSpeed <= 0;
 
   static const Map<WeaponType, WeaponSpec> specs = {
+    WeaponType.assault: WeaponSpec(
+      type: WeaponType.assault,
+      damage: 24,
+      range: 640,
+      cooldownSec: 0.13,
+      projectileSpeed: 1050,
+      spreadRad: 0.025,
+      supportsScope: true,
+      scopeFov: 44, // 2x Red-Dot Tactical Sight
+    ),
     WeaponType.sniper: WeaponSpec(
       type: WeaponType.sniper,
-      damage: 65,
-      range: 720,
-      cooldownSec: 1.55,
-      projectileSpeed: 1180,
-      postShotSlowSec: 0.70,
-      postShotSpeedFactor: 0.50,
+      damage: 78,
+      range: 1250,
+      cooldownSec: 1.45,
+      projectileSpeed: 1650,
+      spreadRad: 0.002,
+      postShotSlowSec: 0.55,
+      postShotSpeedFactor: 0.60,
+      moveSpeedBonus: 0.94,
+      supportsScope: true,
+      scopeFov: 18, // 4x Mil-Dot Sniper Optic
+    ),
+    WeaponType.smg: WeaponSpec(
+      type: WeaponType.smg,
+      damage: 17,
+      range: 430,
+      cooldownSec: 0.095,
+      projectileSpeed: 900,
+      spreadRad: 0.045,
+      moveSpeedBonus: 1.08,
+      supportsScope: true,
+      scopeFov: 52,
+    ),
+    WeaponType.shotgun: WeaponSpec(
+      type: WeaponType.shotgun,
+      damage: 19,
+      range: 260,
+      cooldownSec: 0.88,
+      projectileSpeed: 880,
+      pellets: 6,
+      spreadRad: 0.18,
+      postShotSlowSec: 0.25,
+      postShotSpeedFactor: 0.78,
     ),
     WeaponType.pistol: WeaponSpec(
       type: WeaponType.pistol,
-      damage: 28,
-      range: 360,
-      cooldownSec: 0.36,
-      projectileSpeed: 720,
+      damage: 30,
+      range: 460,
+      cooldownSec: 0.30,
+      projectileSpeed: 920,
+      spreadRad: 0.018,
+      moveSpeedBonus: 1.05,
     ),
     WeaponType.knife: WeaponSpec(
       type: WeaponType.knife,
-      damage: 45,
-      range: 68,
-      cooldownSec: 0.30,
+      damage: 58,
+      range: 76,
+      cooldownSec: 0.28,
       projectileSpeed: 0,
-      meleeHalfAngleRad: math.pi / 3.2, // ~56 deg half-angle (~112 deg cone)
+      meleeHalfAngleRad: math.pi / 2.8,
+      moveSpeedBonus: 1.18,
     ),
   };
 

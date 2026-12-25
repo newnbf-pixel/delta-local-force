@@ -97,7 +97,8 @@ class SessionController extends ChangeNotifier {
   Future<void> startSoloVsComputer({
     required String playerName,
     required String mapId,
-    int botCount = 3,
+    int botCount = 4,
+    MatchMode mode = MatchMode.endless,
     bool isArabic = true,
   }) async {
     await leaveSession();
@@ -108,6 +109,7 @@ class SessionController extends ChangeNotifier {
       roomCode: 'SOLO',
       mapId: mapId,
       maxPlayers: safeBots + 1,
+      mode: mode,
     );
 
     _isHost = true;
@@ -144,6 +146,7 @@ class SessionController extends ChangeNotifier {
     required String roomName,
     required String mapId,
     required int maxPlayers,
+    MatchMode mode = MatchMode.endless,
   }) async {
     await leaveSession();
 
@@ -152,6 +155,7 @@ class SessionController extends ChangeNotifier {
       roomCode: NetworkUtils.generateRoomCode(),
       mapId: mapId,
       maxPlayers: maxPlayers.clamp(2, 8),
+      mode: mode,
     );
 
     _isHost = true;
@@ -185,6 +189,17 @@ class SessionController extends ChangeNotifier {
     final ok = await _hostServer?.enableBluetoothServer() ?? false;
     _safeNotify();
     return ok;
+  }
+
+  void setPaused(bool paused) {
+    if (!_isHost) return;
+    _hostServer?.setPaused(paused);
+    _safeNotify();
+  }
+
+  void finishMatchNow() {
+    if (!_isHost) return;
+    _hostServer?.finishMatchNow();
   }
 
   /// Joins an existing Host room over Wi-Fi / Hotspot (supports multi-IP parallel racing!).
@@ -281,13 +296,13 @@ class SessionController extends ChangeNotifier {
       }
       final now = DateTime.now();
       for (final ev in snap.events) {
-        if (ev.type == 'kill' || ev.type == 'disconnect') {
+        if (ev.type == 'kill' || ev.type == 'disconnect' || ev.type == 'pickup') {
           _feed.insert(
             0,
             FeedEntry(
               type: ev.type,
               actorName: ev.actorName,
-              targetName: ev.targetName,
+              targetName: ev.targetName ?? ev.weaponId,
               createdAt: now,
             ),
           );
@@ -322,16 +337,23 @@ class SessionController extends ChangeNotifier {
         colorIndex: p.colorIndex,
         x: old.x + (p.x - old.x) * alpha,
         y: old.y + (p.y - old.y) * alpha,
+        z: old.z + (p.z - old.z) * alpha,
         angle: _lerpAngle(old.angle, p.angle, alpha),
         hp: p.hp,
+        armor: p.armor,
         alive: p.alive,
         connected: p.connected,
-        crouching: p.crouching,
+        stance: p.stance,
+        sprinting: p.sprinting,
         hidden: p.hidden,
         revealed: p.revealed,
+        boosted: p.boosted,
         weapon: p.weapon,
         cooldownRemaining: p.cooldownRemaining,
+        respawnSec: p.respawnSec,
         kills: p.kills,
+        score: p.score,
+        streak: p.streak,
       );
     }).toList();
   }
@@ -383,9 +405,11 @@ class SessionController extends ChangeNotifier {
       moveX: input.moveX,
       moveY: input.moveY,
       aimAngle: input.aimAngle,
+      aimPitch: input.aimPitch,
       firing: input.firing,
       weapon: input.weapon,
-      crouching: input.crouching,
+      stance: input.stance,
+      sprinting: input.sprinting,
       seq: ++_inputSeq,
     );
 

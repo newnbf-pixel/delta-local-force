@@ -301,7 +301,14 @@ class DeltaFlameGame extends FlameGame {
         );
         break;
 
+      case ObstacleType.house:
+        canvas.drawRect(rect, Paint()..color = const Color(0xFF9C8461));
+        break;
+
       case ObstacleType.bush:
+      case ObstacleType.trench:
+      case ObstacleType.platform:
+      case ObstacleType.ramp:
         break;
     }
   }
@@ -401,6 +408,14 @@ class DeltaFlameGame extends FlameGame {
         canvas.drawRect(
           Rect.fromLTWH(10, -4, 9, 2.5),
           Paint()..color = const Color(0xFFD9A441).withValues(alpha: alpha),
+        );
+        break;
+      case WeaponType.assault:
+      case WeaponType.smg:
+      case WeaponType.shotgun:
+        canvas.drawRect(
+          Rect.fromLTWH(5, -2.8, 24, 5.6),
+          Paint()..color = const Color(0xFF232829).withValues(alpha: alpha),
         );
         break;
       case WeaponType.pistol:

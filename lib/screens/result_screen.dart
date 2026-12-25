@@ -75,6 +75,7 @@ class _ResultScreenState extends State<ResultScreen> {
 
   String _reasonText(AppStrings s, String reason) => switch (reason) {
         'last_standing' => s.reasonLastStanding,
+        'manual_finish' => s.reasonManualFinish,
         'all_disconnected' => s.reasonAllDisconnected,
         _ => s.drawLabel,
       };
@@ -261,14 +262,28 @@ class _StandingRow extends StatelessWidget {
         ),
         title: Text(player.name, style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(statusText, style: TextStyle(color: statusColor, fontSize: 12)),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            const Icon(Icons.military_tech, color: DeltaTheme.sandAccent, size: 18),
-            const SizedBox(width: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.stars, color: Color(0xFFFFD54F), size: 16),
+                const SizedBox(width: 4),
+                Text(
+                  '${player.score} ${s.scoreLabel}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFFFFD54F),
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
             Text(
               '${player.kills} ${s.killsLabel}',
-              style: const TextStyle(fontWeight: FontWeight.w800),
+              style: const TextStyle(fontSize: 11.5, color: DeltaTheme.textSecondary),
             ),
           ],
         ),

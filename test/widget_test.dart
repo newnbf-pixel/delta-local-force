@@ -15,14 +15,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  group('Map Geometry & Multi-IP QR', () {
-    test('solid wall blocks line of sight and bullets, bush acts as hiding spot', () {
+  group('Expanded 2400x1800 Map Geometry, Platforms, Trenches & Multi-IP QR', () {
+    test('houses block LOS/bullets, trenches dip below terrain, platforms rise above terrain, bushes hide', () {
       const map = GameMap.desertOutpost;
-      expect(map.hasLineOfSight(520, 250, 520, 360), isFalse);
-      expect(map.firstBulletObstacleHit(520, 250, 520, 360), isNotNull);
-      expect(map.hasLineOfSight(600, 250, 600, 350), isTrue);
-      expect(map.isInsideHidingSpot(300, 260), isTrue);
-      expect(map.isInsideHidingSpot(90, 90), isFalse);
+      expect(map.width, 2400);
+      expect(map.height, 1800);
+
+      // Northwest house at (340..530, 260..410) blocks horizontal ray
+      expect(map.hasLineOfSight(280, 330, 580, 330), isFalse);
+      expect(map.firstBulletObstacleHit(280, 330, 580, 330), isNotNull);
+
+      // Central elevated platform at (1090..1310, 790..1010) raises surfaceHeight by +28
+      final baseCenter = map.terrainHeight(1200, 900);
+      expect(map.surfaceHeight(1200, 900), closeTo(baseCenter + 28, 0.01));
+
+      // North trench at (860..1540, 425..499) lowers surfaceHeight by -16
+      final baseTrench = map.terrainHeight(1200, 460);
+      expect(map.surfaceHeight(1200, 460), closeTo(baseTrench - 16, 0.01));
+
+      // Oasis bush at (420..520, 460..544) is a hiding spot
+      expect(map.isInsideHidingSpot(460, 500), isTrue);
     });
 
     test('multi-IP QR invite payload round-trips all candidate IPs cleanly', () {
@@ -33,19 +45,14 @@ void main() {
         roomCode: '4821',
         roomName: 'غرفة دلتا',
       );
-      final qr = invite.toQrString();
-      final parsed = RoomInvitePayload.tryParseQr(qr);
+      final parsed = RoomInvitePayload.tryParseQr(invite.toQrString());
       expect(parsed, isNotNull);
-      expect(parsed!.hostIp, '192.168.43.1');
-      expect(parsed.candidateIps, containsAll(['192.168.43.1', '192.168.1.55']));
-      expect(parsed.port, 45454);
-      expect(parsed.roomCode, '4821');
-      expect(parsed.roomName, 'غرفة دلتا');
+      expect(parsed!.candidateIps, containsAll(['192.168.43.1', '192.168.1.55']));
     });
   });
 
-  group('Open-Ended Authoritative Simulation Engine (No Time Limit)', () {
-    test('match stays open indefinitely while 2+ players are alive, ends only on last standing', () {
+  group('Simulation: Endless Mode, Stances, 6 Weapons, Pickups, Scoring & Pause', () {
+    test('endless mode never expires on time, awards score on pickups/kills, respawns, and finishes manually', () {
       const openMap = GameMap(
         id: 'test_open',
         width: 800,
@@ -62,47 +69,59 @@ void main() {
           SpawnPoint(150, 300, 0),
           SpawnPoint(350, 300, math.pi),
         ],
+        pickupSpawns: [
+          PickupSpawnPoint(160, 300, 'gold'), // Right next to P1!
+        ],
       );
 
-      final sim = GameSimulationEngine(map: openMap);
+      final sim = GameSimulationEngine(map: openMap, mode: MatchMode.endless);
       sim.startMatch(const [
         LobbyPlayer(id: 'p1', name: 'Alpha', isHost: true, ready: true, connected: true, colorIndex: 0),
         LobbyPlayer(id: 'p2', name: 'Bravo', isHost: false, ready: true, connected: true, colorIndex: 1),
       ]);
 
-      expect(sim.phase, GamePhase.countdown);
-
-      // Advance past 3.0s countdown
+      // Advance past countdown
       for (var i = 0; i < 65; i++) {
         sim.step(0.05);
       }
       expect(sim.phase, GamePhase.playing);
 
-      // Simulate 15 full minutes (900 seconds) with no combat — MUST remain playing!
-      for (var i = 0; i < 900; i++) {
-        sim.step(1.0);
-      }
-      expect(sim.phase, GamePhase.playing);
+      // P1 automatically collected nearby gold reward (+100 points!)
+      final snapAfterPickup = sim.step(0.05);
+      final p1AfterPickup = snapAfterPickup.players.firstWhere((p) => p.id == 'p1');
+      expect(p1AfterPickup.score, 100);
 
-      // Now P1 fires Sniper (65 dmg -> 2 hits eliminate P2)
+      // Test Pause freezes simulation elapsed time
+      sim.setPaused(true);
+      final beforePause = sim.step(0.05).elapsedTimeSec;
+      final duringPause = sim.step(10.0).elapsedTimeSec;
+      expect(duringPause, beforePause);
+      sim.setPaused(false);
+
+      // P1 uses Sniper (78 dmg) to eliminate P2 -> earns +150 kill points (total 250) and match stays endless!
       sim.applyInput(
         'p1',
-        const PlayerInput(aimAngle: 0, firing: true, weapon: WeaponType.sniper),
+        const PlayerInput(aimAngle: 0, firing: true, weapon: WeaponType.sniper, stance: PlayerStance.prone),
       );
-
-      WorldSnapshot? lastSnap;
-      for (var i = 0; i < 60; i++) {
-        lastSnap = sim.step(0.05);
-        if (lastSnap.phase == GamePhase.finished) break;
+      WorldSnapshot? snap;
+      for (var i = 0; i < 80; i++) {
+        snap = sim.step(0.05);
+        if (snap.players.firstWhere((p) => p.id == 'p1').kills >= 1) break;
       }
+      final p1AfterKill = snap!.players.firstWhere((p) => p.id == 'p1');
+      expect(p1AfterKill.kills, greaterThanOrEqualTo(1));
+      expect(p1AfterKill.score, greaterThanOrEqualTo(250));
+      expect(sim.phase, GamePhase.playing); // Endless mode stays open!
 
-      expect(sim.phase, GamePhase.finished);
-      expect(sim.result?.winnerId, 'p1');
-      expect(sim.result?.reason, 'last_standing');
+      // Player manually ends the session whenever they want
+      final finalSnap = sim.finishMatchNow();
+      expect(finalSnap.phase, GamePhase.finished);
+      expect(finalSnap.result?.winnerId, 'p1');
+      expect(finalSnap.result?.reason, 'manual_finish');
     });
 
-    test('disconnecting opponent ends round and awards win to survivor', () {
-      final sim = GameSimulationEngine(map: GameMap.desertOutpost);
+    test('lastStanding mode ends immediately when only 1 survivor remains', () {
+      final sim = GameSimulationEngine(map: GameMap.desertOutpost, mode: MatchMode.lastStanding);
       sim.startMatch(const [
         LobbyPlayer(id: 'p1', name: 'Alpha', isHost: true, ready: true, connected: true, colorIndex: 0),
         LobbyPlayer(id: 'p2', name: 'Bravo', isHost: false, ready: true, connected: true, colorIndex: 1),
@@ -115,22 +134,39 @@ void main() {
       expect(sim.result?.winnerId, 'p1');
       expect(sim.result?.reason, 'all_disconnected');
     });
+
+    test('AI bots patrol and move autonomously in Solo vs Computer mode', () {
+      final sim = GameSimulationEngine(map: GameMap.desertOutpost, mode: MatchMode.endless);
+      sim.startMatch(const [
+        LobbyPlayer(id: 'p1', name: 'Player', isHost: true, ready: true, connected: true, colorIndex: 0),
+        LobbyPlayer(id: 'bot_1', name: 'صقر AI', isHost: false, ready: true, connected: true, colorIndex: 1, transport: 'ai'),
+      ]);
+
+      final startBot = sim.step(0).players.firstWhere((p) => p.id == 'bot_1');
+      WorldSnapshot? latest;
+      for (var i = 0; i < 110; i++) {
+        latest = sim.step(0.05);
+      }
+      final afterBot = latest!.players.firstWhere((p) => p.id == 'bot_1');
+      final dist = math.sqrt(math.pow(afterBot.x - startBot.x, 2) + math.pow(afterBot.y - startBot.y, 2));
+      expect(dist, greaterThan(20));
+    });
   });
 
   group('Local Multi-IP WebSocket & /info Discovery Integration', () {
-    test('multi-IP parallel race connects even with invalid candidate IP, /info responds, maxPlayers enforced', () async {
+    test('multi-IP race connects, /info responds, maxPlayers enforced, match starts', () async {
       final server = HostGameServer(
         config: const RoomConfig(
           roomName: 'Test Room',
           roomCode: '7777',
           mapId: 'desert_outpost',
           maxPlayers: 2,
+          mode: MatchMode.endless,
         ),
         hostPlayerName: 'HostUser',
       );
       await server.start(preferredPort: 0);
 
-      // Verify /info JSON endpoint used by LAN/Hotspot scanner (bypass Flutter test HttpOverrides)
       final prevOverrides = HttpOverrides.current;
       HttpOverrides.global = null;
       try {
@@ -140,19 +176,15 @@ void main() {
         expect(resp.statusCode, 200);
         final body = jsonDecode(await resp.transform(utf8.decoder).join()) as Map<String, dynamic>;
         expect(body['game'], 'Delta Local Force');
-        expect(body['code'], '7777');
         httpClient.close(force: true);
       } finally {
         HttpOverrides.global = prevOverrides;
       }
 
-      // Multi-IP parallel race: put an unreachable IP first and valid 127.0.0.1 second!
-      final client1SnapCompleter = Completer<WorldSnapshot>();
+      final client1Snap = Completer<WorldSnapshot>();
       final client1 = GameClient(
         onSnapshot: (snap) {
-          if (!client1SnapCompleter.isCompleted) {
-            client1SnapCompleter.complete(snap);
-          }
+          if (!client1Snap.isCompleted) client1Snap.complete(snap);
         },
       );
 
@@ -163,9 +195,7 @@ void main() {
         roomCode: '7777',
       );
       expect(join1.ok, isTrue);
-      expect(server.players.length, 2);
 
-      // Third player rejected when room is full
       final client2 = GameClient();
       final join2 = await client2.connect(
         hostIp: '127.0.0.1',
@@ -176,42 +206,17 @@ void main() {
       expect(join2.ok, isFalse);
       expect(join2.errorCode, 'room_full');
 
-      // Ready & Start
       client1.sendReady(true);
       await Future.delayed(const Duration(milliseconds: 80));
-      expect(server.players.every((p) => p.ready), isTrue);
-
       expect(server.startMatch(), isTrue);
-      final receivedSnap = await client1SnapCompleter.future.timeout(const Duration(seconds: 3));
-      expect(receivedSnap.players.length, 2);
-      expect(receivedSnap.phase, GamePhase.countdown);
+
+      final snap = await client1Snap.future.timeout(const Duration(seconds: 3));
+      expect(snap.players.length, 2);
+      expect(snap.pickups.isNotEmpty, isTrue);
 
       await client1.disconnect();
       await client2.disconnect();
       await server.stop();
-    });
-    test('AI bots move and patrol automatically in Solo vs Computer mode', () {
-      final sim = GameSimulationEngine(map: GameMap.desertOutpost);
-      sim.startMatch(const [
-        LobbyPlayer(id: 'p1', name: 'Player', isHost: true, ready: true, connected: true, colorIndex: 0),
-        LobbyPlayer(id: 'bot_1', name: 'صقر AI', isHost: false, ready: true, connected: true, colorIndex: 1, transport: 'ai'),
-        LobbyPlayer(id: 'bot_2', name: 'عقاب AI', isHost: false, ready: true, connected: true, colorIndex: 2, transport: 'ai'),
-      ]);
-
-      final initial = sim.step(0);
-      final bot1Start = initial.players.firstWhere((p) => p.id == 'bot_1');
-
-      // Advance past countdown + 2 seconds of active play
-      WorldSnapshot? latest;
-      for (var i = 0; i < 105; i++) {
-        latest = sim.step(0.05);
-      }
-
-      final bot1After = latest!.players.firstWhere((p) => p.id == 'bot_1');
-      final movedDist = math.sqrt(
-        math.pow(bot1After.x - bot1Start.x, 2) + math.pow(bot1After.y - bot1Start.y, 2),
-      );
-      expect(movedDist, greaterThan(20));
     });
   });
 

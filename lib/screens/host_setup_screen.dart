@@ -306,10 +306,14 @@ class _MiniMapPreviewPainter extends CustomPainter {
 
     for (final obs in map.obstacles) {
       final color = switch (obs.type) {
+        ObstacleType.house => const Color(0xFFD6B985),
         ObstacleType.wall => const Color(0xFF9AA39C),
         ObstacleType.crate => const Color(0xFFA07246),
         ObstacleType.rock => const Color(0xFF7D7B74),
         ObstacleType.bush => const Color(0xFF3E8C38),
+        ObstacleType.trench => const Color(0xFF6D4C41),
+        ObstacleType.platform => const Color(0xFF4FC3F7),
+        ObstacleType.ramp => const Color(0xFF29B6F6),
       };
       canvas.drawRect(
         Rect.fromLTWH(obs.x * sx, obs.y * sy, obs.width * sx, obs.height * sy),

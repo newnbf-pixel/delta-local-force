@@ -134,18 +134,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     child: Column(
                       children: [
-                        Container(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: DeltaTheme.olivePrimary.withValues(alpha: 0.22),
-                            border: Border.all(color: DeltaTheme.sandAccent, width: 2.2),
-                          ),
-                          child: const Icon(
-                            Icons.gps_fixed,
-                            size: 40,
-                            color: DeltaTheme.sandAccent,
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: Image.asset(
+                            'assets/app_icon.png',
+                            width: 96,
+                            height: 96,
+                            fit: BoxFit.cover,
                           ),
                         ),
                         const SizedBox(height: 14),

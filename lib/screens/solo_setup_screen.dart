@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/localization.dart';
 import '../core/settings_service.dart';
 import '../core/theme.dart';
+import '../models/game_models.dart';
 import '../models/map_data.dart';
 import '../network/session_controller.dart';
 import 'game_screen.dart';
@@ -24,7 +25,8 @@ class SoloSetupScreen extends StatefulWidget {
 
 class _SoloSetupScreenState extends State<SoloSetupScreen> {
   String _selectedMapId = GameMap.desertOutpost.id;
-  int _botCount = 3;
+  int _botCount = 4;
+  MatchMode _mode = MatchMode.endless;
   bool _starting = false;
 
   Future<void> _startSolo(AppStrings s) async {
@@ -33,6 +35,7 @@ class _SoloSetupScreenState extends State<SoloSetupScreen> {
       playerName: widget.settings.playerName,
       mapId: _selectedMapId,
       botCount: _botCount,
+      mode: _mode,
       isArabic: widget.settings.isArabic,
     );
     if (!mounted) return;
@@ -108,14 +111,14 @@ class _SoloSetupScreenState extends State<SoloSetupScreen> {
                                     s.mapName(map.id),
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w800,
-                                      fontSize: 16,
+                                      fontSize: 15.5,
                                     ),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
                                     s.mapDesc(map.id),
                                     style: const TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 12,
                                       color: DeltaTheme.textSecondary,
                                     ),
                                   ),
@@ -131,7 +134,49 @@ class _SoloSetupScreenState extends State<SoloSetupScreen> {
                     const SizedBox(height: 10),
                   ],
 
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
+
+                  // Match Mode selector (Endless Open Play default!)
+                  Text(s.matchModeLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: Center(child: Text(s.modeEndlessTitle)),
+                          selected: _mode == MatchMode.endless,
+                          selectedColor: DeltaTheme.sandAccent,
+                          labelStyle: TextStyle(
+                            color: _mode == MatchMode.endless ? Colors.black : DeltaTheme.textPrimary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                          ),
+                          onSelected: (_) => setState(() => _mode = MatchMode.endless),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: Center(child: Text(s.modeLastStandingTitle)),
+                          selected: _mode == MatchMode.lastStanding,
+                          selectedColor: DeltaTheme.sandAccent,
+                          labelStyle: TextStyle(
+                            color: _mode == MatchMode.lastStanding ? Colors.black : DeltaTheme.textPrimary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                          ),
+                          onSelected: (_) => setState(() => _mode = MatchMode.lastStanding),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _mode == MatchMode.endless ? s.modeEndlessDesc : s.modeLastStandingDesc,
+                    style: const TextStyle(fontSize: 12, color: DeltaTheme.textSecondary),
+                  ),
+
+                  const SizedBox(height: 14),
 
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -157,30 +202,7 @@ class _SoloSetupScreenState extends State<SoloSetupScreen> {
                     onChanged: (v) => setState(() => _botCount = v.round()),
                   ),
 
-                  const SizedBox(height: 10),
-
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: DeltaTheme.olivePrimary.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: DeltaTheme.olivePrimary.withValues(alpha: 0.6)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.all_inclusive, color: DeltaTheme.sandAccent),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            s.openMatchBadge,
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 18),
 
                   ElevatedButton.icon(
                     onPressed: _starting ? null : () => _startSolo(s),

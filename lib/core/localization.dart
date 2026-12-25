@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-/// Simple bilingual localization (Arabic RTL default, English LTR toggle).
+/// Bilingual localization (Arabic RTL default, English LTR toggle).
 class AppStrings {
   final bool isArabic;
 
@@ -16,8 +16,8 @@ class AppStrings {
   // App & Home
   String get appTitle => 'Delta Local Force';
   String get subtitle => t(
-    'قتال تكتيكي محلي بدون إنترنت وبدون وقت نهاية (2-8 لاعبين)',
-    'Offline Open-Ended Local Deathmatch (2–8 Players)',
+    'لعبة 3D تكتيكية مفتوحة • بدون إنترنت • بدون قيود وقت',
+    'Open-World 3D Tactical FPS • Offline • Unlimited Play',
   );
   String get playerName => t('اسم اللاعب', 'Player Name');
   String get playerNameHint => t('أدخل اسمك...', 'Enter your name...');
@@ -27,24 +27,35 @@ class AppStrings {
   String get soloVsAiBtn => t('اللعب ضد الكمبيوتر (3D فردي)', 'Play vs Computer (Solo 3D)');
   String get soloSetupTitle => t('اللعب ضد الكمبيوتر (3D)', 'Solo vs Computer (3D)');
   String get botCountLabel => t('عدد خصوم الكمبيوتر (AI)', 'Computer Opponents (AI)');
-  String get startSoloBtn => t('ابدأ القتال 3D الآن', 'Start 3D Battle Now');
+  String get startSoloBtn => t('ابدأ المعركة 3D الآن', 'Start 3D Battle Now');
   String get addBotBtn => t('إضافة لاعب كمبيوتر (AI)', 'Add AI Bot');
-  String get scopeBtn => t('منظار 4x', '4x Scope');
-  String get dragToLookHint => t('اسحب على اليمين للتصويب 3D', 'Drag right side to look 3D');
   String get shareAppBtn => t('إرسال نسخة التطبيق (بلوتوث / مشاركة)', 'Share App APK (Bluetooth / Quick Share)');
   String get shareAppFailed => t('تعذّر فتح قائمة مشاركة التطبيق', 'Unable to open APK share sheet');
-  String get offlineBadge => t('Wi-Fi • Hotspot • بلوتوث مباشر • بدون إنترنت', 'Wi-Fi • Hotspot • Direct BT • Offline');
+  String get offlineBadge => t('3D واقعي • 6 أسلحة • خنادق ومنصات • بدون وقت نهاية', '3D Open World • 6 Weapons • Unlimited Play');
   String get languageLabel => isArabic ? 'EN' : 'عربي';
+
+  // Match Modes
+  String get matchModeLabel => t('نمط اللعب (بدون وقت نهاية)', 'Match Mode (No Time Limit)');
+  String get modeEndlessTitle => t('لعب مفتوح مستمر ∞', 'Endless Open Play ∞');
+  String get modeEndlessDesc => t(
+    'العب أطول فترة ممكنة مع عودة تلقائية وجوائز وتجميع نقاط، وأنهِ الجولة متى شئت.',
+    'Play as long as you want with auto-respawn, rewards & scoring, and end anytime.',
+  );
+  String get modeLastStandingTitle => t('البقاء للأخير', 'Last Man Standing');
+  String get modeLastStandingDesc => t(
+    'حياة واحدة لكل لاعب — آخر لاعب حي يفوز بدون وقت نهاية.',
+    'Single life per round — last player standing wins with no time limit.',
+  );
 
   // Host Setup
   String get hostSetupTitle => t('إعداد الغرفة', 'Room Setup');
   String get roomName => t('اسم الغرفة', 'Room Name');
   String get defaultRoomName => t('غرفة دلتا', 'Delta Room');
-  String get selectMap => t('اختر الخريطة', 'Select Map');
+  String get selectMap => t('اختر بيئة اللعب 3D', 'Select 3D Environment');
   String get maxPlayers => t('الحد الأقصى للاعبين', 'Max Players');
   String get openMatchBadge => t(
-    'اللعب مفتوح بدون وقت نهاية — الفائز آخر لاعب حي',
-    'Open match with no time limit — Last player standing wins',
+    'لعبتك مفتوحة بالكامل بدون وقت نهاية — تحكم كامل بالإيقاف والإنهاء متى شئت',
+    'Completely open with no time limit — pause or finish whenever you want',
   );
   String get createRoomBtn => t('إنشاء الغرفة', 'Create Room');
   String get creatingRoom => t('جاري تشغيل الغرفة...', 'Starting room...');
@@ -57,11 +68,10 @@ class AppStrings {
   String get roomCodeHint => t('مثال: 4821 أو 192.168.43.1', 'e.g. 4821 or 192.168.43.1');
   String get joinBtn => t('انضمام', 'Join');
   String get rescanBtn => t('تحديث البحث', 'Rescan');
-  String get connecting => t('جاري الاتصال بالمضيف...', 'Connecting to host...');
   String get nearbyRoomsWifi => t('غرف الشبكة المحلية (Wi-Fi / Hotspot)', 'Local Rooms (Wi-Fi / Hotspot)');
   String get noNearbyRooms => t(
-    'جاري البحث التلقائي في الشبكة (UDP + فحص مباشر)...\nإذا كان المضيف يستخدم نقطة اتصال (Hotspot)، تأكد من اتصالك بها ثم اضغط "تحديث البحث" أو امسح QR.',
-    'Auto-scanning local network (UDP + Direct Probe)...\nEnsure you joined the Host Wi-Fi or Hotspot, then tap Rescan or scan QR.',
+    'جاري البحث التلقائي في الشبكة (UDP + فحص مباشر)...\nتأكد من اتصالك بنفس شبكة المضيف أو نقطة الاتصال ثم اضغط "تحديث البحث".',
+    'Auto-scanning local network (UDP + Direct Probe)...\nEnsure you joined the Host Wi-Fi or Hotspot, then tap Rescan.',
   );
 
   // Direct Bluetooth Classic RFCOMM (Android)
@@ -79,7 +89,7 @@ class AppStrings {
   );
   String get btTurnOnHint => t('يرجى تشغيل البلوتوث ومنح الأذونات أولاً', 'Please turn on Bluetooth and grant permissions');
 
-  // Companion BLE (Cross-platform)
+  // Companion BLE
   String get bleSectionTitle => t('اكتشاف BLE مساند (Android / iOS)', 'Companion BLE Discovery (Android / iOS)');
   String get bleScanBtn => t('بحث BLE', 'Scan BLE');
   String get bleStopBtn => t('إيقاف', 'Stop');
@@ -124,12 +134,12 @@ class AppStrings {
   String get qrModeApp => t('QR تحميل التطبيق', 'Download App QR');
   String get qrAppHint => t(
     'لصديقك الذي لا يملك التطبيق: يتصل بنفس الشبكة/Hotspot ويمسح هذا الـ QR بكاميرا جواله لتحميل اللعبة بدون إنترنت!',
-    'Friend doesn\'t have the app? Connect to the same Hotspot/Wi-Fi and scan this QR with any phone camera to download the APK offline!',
+    'Friend doesn\'t have the app? Connect to the same Hotspot/Wi-Fi and scan this QR to download the APK offline!',
   );
   String get waitingForHost => t('بانتظار المضيف لبدء اللعبة...', 'Waiting for host to start...');
   String get hotspotHint => t(
-    'يمكن للأصدقاء الاتصال عبر Wi-Fi / Hotspot أو عبر البلوتوث المباشر (أندرويد). إذا شغّلت نقطة الاتصال الآن اضغط "تحديث العنوان".',
-    'Friends can join via Wi-Fi / Hotspot or Direct Bluetooth (Android). If you just enabled Hotspot, tap Refresh IP.',
+    'يمكن للأصدقاء الاتصال عبر Wi-Fi / Hotspot أو عبر البلوتوث المباشر (أندرويد).',
+    'Friends can join via Wi-Fi / Hotspot or Direct Bluetooth (Android).',
   );
 
   // Errors
@@ -154,34 +164,71 @@ class AppStrings {
     }
   }
 
-  // Gameplay & Weapons
-  String get weaponSniper => t('قناص', 'Sniper');
-  String get weaponPistol => t('مسدس', 'Pistol');
+  // Weapons (6 weapons)
+  String get weaponAssault => t('هجومية M4', 'M4 Rifle');
+  String get weaponSniper => t('قناص M24', 'M24 Sniper');
+  String get weaponSmg => t('رشاش MP5', 'MP5 SMG');
+  String get weaponShotgun => t('شوزن M870', 'M870 Shot');
+  String get weaponPistol => t('مسدس M9', 'M9 Pistol');
   String get weaponKnife => t('سكين', 'Knife');
-  String get hideBtn => t('اختباء', 'Hide');
+
+  // Stances & Gameplay
+  String get stanceStand => t('وقوف', 'Stand');
+  String get stanceCrouch => t('انحناء', 'Crouch');
+  String get stanceProne => t('انبطاح', 'Prone');
   String get hiddenBadge => t('مختبئ', 'HIDDEN');
-  String get crouchingBadge => t('منخفض', 'CROUCH');
+  String get scopeBtn => t('منظار 4x', '4x Scope');
+  String get aimSightBtn => t('تصويب 2x', '2x Sight');
   String get fireBtn => t('إطلاق', 'FIRE');
   String get aliveLabel => t('أحياء', 'Alive');
   String get killsLabel => t('إصابات', 'Kills');
+  String get scoreLabel => t('نقاط', 'Score');
   String get openModeLabel => t('مفتوح ∞', 'OPEN ∞');
-  String get getReady => t('استعد للقتال!', 'GET READY!');
+  String get getReady => t('استعد للمعركة!', 'GET READY!');
   String get fightGo => t('انطلق!', 'FIGHT!');
   String get eliminatedBanner => t('تم إقصاؤك — وضع المشاهدة', 'ELIMINATED — SPECTATING');
+  String respawningBanner(int sec) => t('عودة تلقائية للمعركة خلال $sec ث...', 'Respawning in ${sec}s...');
   String eliminatedEvent(String killer, String victim) =>
-      t('$killer أقصى $victim', '$killer eliminated $victim');
-  String disconnectedEvent(String name) =>
-      t('انقطع اتصال $name', '$name disconnected');
+      t('$killer أقصى $victim (+150)', '$killer eliminated $victim (+150)');
+  String disconnectedEvent(String name) => t('انقطع اتصال $name', '$name disconnected');
+  String pickupEvent(String actor, String? kind) {
+    final label = switch (kind) {
+      'gold' => t('صندوق نقاط +100', 'Gold Crate +100'),
+      'medkit' => t('إسعاف +45 HP', 'Medkit +45 HP'),
+      'armor' => t('درع +50', 'Armor +50'),
+      'boost' => t('تعزيز قتالي +50', 'Combat Boost +50'),
+      _ => t('جائزة', 'Reward'),
+    };
+    return '$actor: $label';
+  }
+
+  // Tactical Map, Battle Plan & Pause Controls
+  String get mapAndPlanTitle => t('خريطة المعركة وخطة اللعب', 'Tactical Map & Battle Plan');
+  String get tapToSetWaypoint => t(
+    'اضغط على أي مكان في الخريطة لوضع هدف 3D في السماء',
+    'Tap anywhere on the map to set a 3D Sky Waypoint Beacon',
+  );
+  String get clearWaypoint => t('مسح الهدف', 'Clear Waypoint');
+  String get battlePlanLabel => t('خطة اللعب النشطة', 'Active Battle Plan');
+  List<String> get battlePlans => isArabic
+      ? ['هجوم مباشر', 'قناصة من المرتفعات', 'تسلل عبر الخنادق', 'جمع الجوائز والنقاط']
+      : ['Direct Assault', 'High-Ground Sniping', 'Trench Ambush', 'Collect Rewards'];
+
+  String get pausedTitle => t('تم إيقاف اللعبة مؤقتًا', 'Game Paused');
+  String get resumeBtn => t('متابعة اللعب', 'Resume Play');
+  String get openMapBtn => t('الخريطة وخطة اللعب', 'Tactical Map & Plan');
+  String get finishAndScoreBtn => t('إنهاء الجولة وعرض النتيجة', 'End Match & Scoreboard');
 
   // Result
-  String get roundOver => t('انتهت الجولة!', 'Round Over!');
-  String get winnerLabel => t('الفائز', 'WINNER');
+  String get roundOver => t('انتهت الجولة!', 'Match Summary');
+  String get winnerLabel => t('الأعلى نقاطًا / الفائز', 'TOP SCORER / WINNER');
   String get drawLabel => t('تعادل!', 'DRAW!');
   String get reasonLastStanding => t('آخر لاعب على قيد الحياة', 'Last player standing');
+  String get reasonManualFinish => t('انتهت الجولة بإرادتك — ترتيب النقاط النهائي', 'Match finished by player — final score ranking');
   String get reasonAllDisconnected => t('انسحب جميع الخصوم', 'All opponents disconnected');
-  String get rematchBtn => t('إعادة اللعب', 'Rematch');
+  String get rematchBtn => t('جولة جديدة', 'Play Again');
   String get backToLobbyBtn => t('العودة للوبي', 'Back to Lobby');
-  String get waitingHostRematch => t('بانتظار المضيف لإعادة اللعب...', 'Waiting for host for rematch...');
+  String get waitingHostRematch => t('بانتظار المضيف لجولة جديدة...', 'Waiting for host for rematch...');
   String get statusAlive => t('حي', 'Alive');
   String get statusEliminated => t('مُقصى', 'Eliminated');
   String get statusOffline => t('غير متصل', 'Offline');
@@ -190,9 +237,9 @@ class AppStrings {
   String mapName(String mapId) {
     switch (mapId) {
       case 'desert_outpost':
-        return t('المعسكر الصحراوي', 'Desert Outpost');
+        return t('وادي الصحراء والقرية العسكرية', 'Desert Valley & Military Village');
       case 'old_depot':
-        return t('المستودع القديم', 'Old Depot');
+        return t('الميناء الصناعي والخنادق', 'Industrial Port & Trenches');
       default:
         return mapId;
     }
@@ -202,13 +249,13 @@ class AppStrings {
     switch (mapId) {
       case 'desert_outpost':
         return t(
-          'ساحة مفتوحة مع جدران حجرية، صناديق، وشجيرات اختباء متوازنة.',
-          'Open tactical compound with stone walls, crates, and stealth bushes.',
+          'بيئة مفتوحة واسعة: بيوت ومنشآت، 3 منصات مرتفعة بممرات صعود، خنادق، وجوائز منتشرة.',
+          'Expansive open valley: houses, 3 elevated sniper platforms with ramps, trenches & rewards.',
         );
       case 'old_depot':
         return t(
-          'ممرات ضيقة بين المستودعات مع زوايا قناصة ونقاط كمين سريعة.',
-          'Tight depot lanes with sniper sightlines and ambush hiding spots.',
+          'مستودعات ضخمة، جسر مراقبة علوي بممرين، حاويات شحن، خنادق حماية، ونقاط إمداد.',
+          'Large warehouses, elevated skybridge catwalk, cargo lanes, trenches & supply drops.',
         );
       default:
         return '';
