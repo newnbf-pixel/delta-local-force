@@ -14,7 +14,7 @@ class AppStrings {
   String t(String ar, String en) => isArabic ? ar : en;
 
   // App & Home
-  String get appTitle => 'Delta Local Force';
+  String get appTitle => 'Delta NAWAF';
   String get subtitle => t(
     'لعبة 3D تكتيكية مفتوحة • بدون إنترنت • بدون قيود وقت',
     'Open-World 3D Tactical FPS • Offline • Unlimited Play',

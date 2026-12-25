@@ -145,7 +145,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 14),
                         const Text(
-                          'DELTA LOCAL FORCE',
+                          'DELTA NAWAF',
                           style: TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.w900,

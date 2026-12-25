@@ -31,12 +31,19 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> {
+class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   WebViewController? _webController;
   bool _engineReady = false;
+  bool _exiting = false;
+  bool _dialogOpen = false;
   Timer? _inputPump;
 
-  // Multi-touch isolated Look pointer tracking (prevents joystick/button jerks!)
+  // Serialized JS bridge queue: prevents overlapping runJavaScript calls from freezing Android WebView!
+  bool _jsInFlight = false;
+  String? _queuedLookJs;
+  String? _queuedStateJs;
+
+  // Multi-touch isolated Look pointer tracking
   int? _lookPointerId;
   Offset? _lastLookPos;
 
@@ -62,6 +69,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(_onSessionUpdated);
     if (_supportsWebView) {
       _init3dEngine();
@@ -69,8 +77,28 @@ class _GameScreenState extends State<GameScreen> {
 
     _inputPump = Timer.periodic(
       const Duration(milliseconds: 50),
-      (_) => _pushInput(),
+      (_) {
+        if (!_exiting && !_dialogOpen) {
+          _pushInput();
+        }
+      },
     );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_exiting) return;
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _set3dPaused(true);
+      if (widget.session.isHost && widget.session.roomConfig?.roomCode == 'SOLO') {
+        widget.session.setPaused(true);
+      }
+    } else if (state == AppLifecycleState.resumed && !_dialogOpen) {
+      _set3dPaused(false);
+      if (widget.session.isHost && widget.session.roomConfig?.roomCode == 'SOLO') {
+        widget.session.setPaused(false);
+      }
+    }
   }
 
   void _init3dEngine() {
@@ -80,6 +108,7 @@ class _GameScreenState extends State<GameScreen> {
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
+            if (_exiting || !mounted) return;
             _engineReady = true;
             _initialize3dMap();
             _sync3dLook();
@@ -91,42 +120,80 @@ class _GameScreenState extends State<GameScreen> {
     _webController = controller;
   }
 
+  void _runJsDirect(String js) {
+    if (!_engineReady || _exiting || _webController == null) return;
+    _webController!.runJavaScript(js).catchError((_) {});
+  }
+
+  /// Pumps queued look/state updates one at a time so Android WebView IPC never backs up!
+  void _drainJsQueue() {
+    if (_jsInFlight || !_engineReady || _exiting || _webController == null) return;
+
+    final look = _queuedLookJs;
+    final state = _queuedStateJs;
+    if (look == null && state == null) return;
+
+    _queuedLookJs = null;
+    _queuedStateJs = null;
+    _jsInFlight = true;
+
+    final combined = '${look ?? ""}${state ?? ""}';
+    _webController!.runJavaScript(combined).catchError((_) {}).whenComplete(() {
+      _jsInFlight = false;
+      if (!_exiting && (_queuedLookJs != null || _queuedStateJs != null)) {
+        _drainJsQueue();
+      }
+    });
+  }
+
   void _initialize3dMap() {
-    if (!_engineReady || _webController == null) return;
     final payload = jsonEncode({
       'localPlayerId': widget.session.localPlayerId,
       'localPlayerName': widget.session.localLobbyPlayer?.name ?? widget.settings.playerName,
       'map': widget.session.currentMap.toJson(),
     });
-    _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.initMap($payload);');
+    _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.initMap($payload);');
   }
 
   void _sync3dLook() {
-    if (!_engineReady || _webController == null) return;
-    _webController!.runJavaScript(
-      'window.DeltaEngine3D && window.DeltaEngine3D.updateLook('
-      '${_yaw.toStringAsFixed(4)}, ${_pitch.toStringAsFixed(4)}, "${_weapon.id}", $_scoped);',
-    );
+    if (!_engineReady || _exiting) return;
+    _queuedLookJs =
+        'window.DeltaEngine3D && window.DeltaEngine3D.updateLook('
+        '${_yaw.toStringAsFixed(4)}, ${_pitch.toStringAsFixed(4)}, "${_weapon.id}", $_scoped);';
+    _drainJsQueue();
   }
 
   void _sync3dWaypoint(Offset? wp) {
-    if (!_engineReady || _webController == null) return;
     if (wp == null) {
-      _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.setWaypoint(null, null);');
+      _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.setWaypoint(null, null);');
     } else {
-      _webController!.runJavaScript(
+      _runJsDirect(
         'window.DeltaEngine3D && window.DeltaEngine3D.setWaypoint(${wp.dx.toStringAsFixed(1)}, ${wp.dy.toStringAsFixed(1)});',
       );
     }
   }
 
+  void _set3dPaused(bool paused) {
+    _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.setPaused($paused);');
+  }
+
   void _unlockAudio() {
-    if (!_engineReady || _webController == null) return;
-    _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.unlockAudio();');
+    _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.unlockAudio();');
+  }
+
+  void _shutdown3dEngine() {
+    final wc = _webController;
+    _engineReady = false;
+    _queuedLookJs = null;
+    _queuedStateJs = null;
+    if (wc != null) {
+      wc.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.shutdown();').catchError((_) {});
+      wc.loadHtmlString('<html><body style="background:#0e1310"></body></html>').catchError((_) {});
+    }
   }
 
   void _pushSnapshotTo3d() {
-    if (!_engineReady || _webController == null) return;
+    if (!_engineReady || _exiting || _dialogOpen) return;
     final snap = widget.session.latestSnapshot;
     if (snap == null) return;
 
@@ -148,17 +215,41 @@ class _GameScreenState extends State<GameScreen> {
       'pickups': snap.pickups.map((pk) => pk.toJson()).toList(),
       'events': snap.events.map((e) => e.toJson()).toList(),
     });
-    _webController!.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.updateState($jsonPayload);');
+    _queuedStateJs = 'window.DeltaEngine3D && window.DeltaEngine3D.updateState($jsonPayload);';
+    _drainJsQueue();
   }
 
   @override
   void dispose() {
+    _exiting = true;
+    WidgetsBinding.instance.removeObserver(this);
     _inputPump?.cancel();
     widget.session.removeListener(_onSessionUpdated);
+    _shutdown3dEngine();
     super.dispose();
   }
 
+  Future<void> _exitToHome() async {
+    if (_exiting) return;
+    _exiting = true;
+    _navigatedOut = true;
+    _inputPump?.cancel();
+    widget.session.removeListener(_onSessionUpdated);
+    _shutdown3dEngine();
+
+    try {
+      await widget.session
+          .leaveSession(notify: false)
+          .timeout(const Duration(milliseconds: 900));
+    } catch (_) {}
+
+    if (mounted) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    }
+  }
+
   void _pushInput({bool force = false}) {
+    if (_exiting) return;
     final forward = -_moveStick.dy;
     final strafe = _moveStick.dx;
     final cosY = math.cos(_yaw);
@@ -166,7 +257,6 @@ class _GameScreenState extends State<GameScreen> {
     final worldMoveX = forward * cosY - strafe * sinY;
     final worldMoveY = forward * sinY + strafe * cosY;
 
-    // Sprint automatically when standing & pushing joystick strongly forward
     final sprinting = _stance == PlayerStance.standing && forward > 0.72 && _moveMag > 0.8;
 
     widget.session.sendInput(
@@ -185,21 +275,23 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _onSessionUpdated() {
-    if (!mounted || _navigatedOut) return;
+    if (!mounted || _navigatedOut || _exiting) return;
     final session = widget.session;
 
     if (session.disconnectErrorCode != null) {
-      _navigatedOut = true;
       final s = AppStrings.of(context);
       final msg = s.errorFromCode(session.disconnectErrorCode!);
-      session.leaveSession();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-      Navigator.of(context).popUntil((r) => r.isFirst);
+      _exitToHome();
       return;
     }
 
     if (session.phase == GamePhase.finished) {
       _navigatedOut = true;
+      _exiting = true;
+      _inputPump?.cancel();
+      widget.session.removeListener(_onSessionUpdated);
+      _shutdown3dEngine();
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => ResultScreen(
@@ -213,12 +305,18 @@ class _GameScreenState extends State<GameScreen> {
 
     if (session.phase == GamePhase.lobby) {
       _navigatedOut = true;
+      _exiting = true;
+      _inputPump?.cancel();
+      widget.session.removeListener(_onSessionUpdated);
+      _shutdown3dEngine();
       Navigator.of(context).pop();
       return;
     }
 
     _pushSnapshotTo3d();
-    setState(() {});
+    if (!_dialogOpen) {
+      setState(() {});
+    }
   }
 
   void _applyLookDelta(Offset delta) {
@@ -233,13 +331,18 @@ class _GameScreenState extends State<GameScreen> {
   void _toggleMute() {
     _unlockAudio();
     setState(() => _muted = !_muted);
-    _webController?.runJavaScript('window.DeltaEngine3D && window.DeltaEngine3D.setMuted($_muted);');
+    _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.setMuted($_muted);');
   }
 
   Future<void> _openTacticalMap(AppStrings s) async {
+    if (_exiting || _dialogOpen) return;
+    _dialogOpen = true;
+    _fireButtonDown = false;
+    _moveStick = Offset.zero;
     final snap = widget.session.latestSnapshot;
     final isSolo = widget.session.roomConfig?.roomCode == 'SOLO';
     if (isSolo) widget.session.setPaused(true);
+    _set3dPaused(true);
 
     await showDialog<void>(
       context: context,
@@ -259,14 +362,24 @@ class _GameScreenState extends State<GameScreen> {
       ),
     );
 
-    if (isSolo && mounted) widget.session.setPaused(false);
+    _dialogOpen = false;
+    if (!_exiting && mounted) {
+      _set3dPaused(false);
+      if (isSolo) widget.session.setPaused(false);
+      setState(() {});
+    }
   }
 
   Future<void> _openPauseMenu(AppStrings s) async {
+    if (_exiting || _dialogOpen) return;
+    _dialogOpen = true;
+    _fireButtonDown = false;
+    _moveStick = Offset.zero;
     final isHost = widget.session.isHost;
     if (isHost) widget.session.setPaused(true);
+    _set3dPaused(true);
 
-    await showDialog<void>(
+    final action = await showDialog<String>(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => AlertDialog(
@@ -275,7 +388,7 @@ class _GameScreenState extends State<GameScreen> {
           children: [
             const Icon(Icons.pause_circle, color: DeltaTheme.sandAccent),
             const SizedBox(width: 8),
-            Text(s.pausedTitle),
+            Expanded(child: Text(s.pausedTitle)),
           ],
         ),
         content: Column(
@@ -283,48 +396,60 @@ class _GameScreenState extends State<GameScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ElevatedButton.icon(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: () => Navigator.of(ctx).pop('resume'),
               icon: const Icon(Icons.play_arrow),
               label: Text(s.resumeBtn),
             ),
             const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _openTacticalMap(s);
-              },
+              onPressed: () => Navigator.of(ctx).pop('map'),
               icon: const Icon(Icons.map, color: DeltaTheme.sandAccent),
               label: Text(s.openMapBtn),
             ),
             if (isHost) ...[
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.of(ctx).pop();
-                  widget.session.finishMatchNow();
-                },
+                onPressed: () => Navigator.of(ctx).pop('finish'),
                 icon: const Icon(Icons.emoji_events, color: DeltaTheme.sandAccent),
                 label: Text(s.finishAndScoreBtn),
               ),
             ],
             const SizedBox(height: 10),
-            TextButton.icon(
-              onPressed: () async {
-                Navigator.of(ctx).pop();
-                await widget.session.leaveSession();
-                if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
-              },
-              icon: const Icon(Icons.exit_to_app, color: DeltaTheme.danger),
-              label: Text(s.leaveRoom, style: const TextStyle(color: DeltaTheme.danger)),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.of(ctx).pop('leave'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: DeltaTheme.danger,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.exit_to_app),
+              label: Text(s.leaveRoom),
             ),
           ],
         ),
       ),
     );
 
-    if (isHost && mounted && widget.session.phase == GamePhase.playing) {
+    _dialogOpen = false;
+    if (!mounted || _exiting) return;
+
+    if (action == 'leave') {
+      await _exitToHome();
+      return;
+    }
+    if (action == 'finish' && isHost) {
+      widget.session.finishMatchNow();
+      return;
+    }
+    if (action == 'map') {
+      _openTacticalMap(s);
+      return;
+    }
+
+    _set3dPaused(false);
+    if (isHost && widget.session.phase == GamePhase.playing) {
       widget.session.setPaused(false);
     }
+    setState(() {});
   }
 
   @override
@@ -354,27 +479,26 @@ class _GameScreenState extends State<GameScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _openPauseMenu(s);
+        if (!didPop && !_exiting) _openPauseMenu(s);
       },
       child: Scaffold(
         backgroundColor: DeltaTheme.bgDark,
         body: Stack(
           children: [
-            // Fullscreen 3D WebGL Engine
+            // Fullscreen Hardware-Accelerated 3D WebGL Engine
             Positioned.fill(
               child: _webController != null
                   ? IgnorePointer(child: WebViewWidget(controller: _webController!))
                   : const ColoredBox(color: DeltaTheme.bgDark),
             ),
 
-            // Isolated Multi-Touch Look Layer (tracks dedicated pointerId — ZERO aim jerks!)
+            // Isolated Multi-Touch Look Layer
             if (isAlive)
               Positioned.fill(
                 child: Listener(
                   behavior: HitTestBehavior.translucent,
                   onPointerDown: (ev) {
                     _unlockAudio();
-                    // Only claim pointers on open look zone (not left bottom joystick region)
                     final sz = MediaQuery.of(context).size;
                     final inLeftJoystick = ev.position.dx < 175 && ev.position.dy > sz.height - 230;
                     if (!inLeftJoystick && _lookPointerId == null) {
@@ -403,7 +527,7 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
 
-            // Top Tactical HUD (HP + Armor + Score + Kills + Map + Pause + Sound)
+            // Top Tactical HUD
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -412,7 +536,6 @@ class _GameScreenState extends State<GameScreen> {
                   children: [
                     Row(
                       children: [
-                        // HP & Armor bars
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
@@ -472,7 +595,6 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                         const SizedBox(width: 6),
 
-                        // Score + Kills + Alive Pill
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
@@ -507,18 +629,16 @@ class _GameScreenState extends State<GameScreen> {
 
                         const Spacer(),
 
-                        // Tactical Map & Battle Plan Button
                         IconButton(
                           onPressed: () => _openTacticalMap(s),
                           tooltip: s.openMapBtn,
                           style: IconButton.styleFrom(
-                            backgroundColor: DeltaTheme.sandAccent.withValues(alpha: 0.88),
+                            backgroundColor: DeltaTheme.sandAccent.withValues(alpha: 0.9),
                           ),
                           icon: const Icon(Icons.map, color: Colors.black, size: 20),
                         ),
                         const SizedBox(width: 4),
 
-                        // Mute / Unmute Button
                         IconButton(
                           onPressed: _toggleMute,
                           style: IconButton.styleFrom(backgroundColor: Colors.black.withValues(alpha: 0.65)),
@@ -530,7 +650,6 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                         const SizedBox(width: 4),
 
-                        // Pause / Control Match Menu Button
                         IconButton(
                           onPressed: () => _openPauseMenu(s),
                           style: IconButton.styleFrom(backgroundColor: Colors.black.withValues(alpha: 0.65)),
@@ -554,7 +673,6 @@ class _GameScreenState extends State<GameScreen> {
                       ),
                     ],
 
-                    // Event Feed (Kills & Reward Pickups)
                     if (feed.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       for (final entry in feed.take(3))
@@ -588,7 +706,6 @@ class _GameScreenState extends State<GameScreen> {
               ),
             ),
 
-            // 3-2-1 Countdown Overlay
             if (snap != null && snap.phase == GamePhase.countdown)
               Center(
                 child: Container(
@@ -623,7 +740,6 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
 
-            // Eliminated / Respawning Banner OR Pro FPS Controls
             if (!isAlive)
               Align(
                 alignment: Alignment.bottomCenter,

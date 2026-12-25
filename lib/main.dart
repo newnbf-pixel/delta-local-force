@@ -47,7 +47,7 @@ class _DeltaLocalForceAppState extends State<DeltaLocalForceApp> {
     final locale = Locale(widget.settings.languageCode);
 
     return MaterialApp(
-      title: 'Delta Local Force',
+      title: 'Delta NAWAF',
       debugShowCheckedModeBanner: false,
       theme: DeltaTheme.buildTheme(),
       locale: locale,

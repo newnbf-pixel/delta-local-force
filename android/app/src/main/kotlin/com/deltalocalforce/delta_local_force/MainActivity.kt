@@ -315,7 +315,7 @@ class MainActivity : FlutterActivity() {
         return try {
             val srcApk = File(applicationInfo.sourceDir)
             val shareDir = File(cacheDir, "share").apply { mkdirs() }
-            val dstApk = File(shareDir, "DeltaLocalForce.apk")
+            val dstApk = File(shareDir, "DeltaNAWAF.apk")
             srcApk.copyTo(dstApk, overwrite = true)
 
             val uri = FileProvider.getUriForFile(
@@ -327,10 +327,10 @@ class MainActivity : FlutterActivity() {
                 // Using */* ensures Android Bluetooth Share always appears in the chooser!
                 type = "*/*"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Delta Local Force APK")
+                putExtra(Intent.EXTRA_SUBJECT, "Delta NAWAF APK")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(intent, "Share Delta Local Force (APK)")
+            val chooser = Intent.createChooser(intent, "Share Delta NAWAF (APK)")
             startActivity(chooser)
             true
         } catch (_: Exception) {
@@ -440,12 +440,16 @@ class MainActivity : FlutterActivity() {
 
     private fun stopBtServer() {
         serverRunning.set(false)
-        try { serverSocket?.close() } catch (_: Exception) {}
+        val ss = serverSocket
         serverSocket = null
-        for (conn in serverClients.values) {
-            conn.closeQuietly()
-        }
+        val clients = serverClients.values.toList()
         serverClients.clear()
+        ioExecutor.execute {
+            try { ss?.close() } catch (_: Exception) {}
+            for (conn in clients) {
+                conn.closeQuietly()
+            }
+        }
     }
 
     private fun sendToBtClient(connId: String, data: String) {
@@ -576,7 +580,9 @@ class MainActivity : FlutterActivity() {
     private fun disconnectBtClient() {
         val conn = clientConn
         clientConn = null
-        conn?.closeQuietly()
+        if (conn != null) {
+            ioExecutor.execute { conn.closeQuietly() }
+        }
     }
 
     override fun onDestroy() {

@@ -229,7 +229,7 @@ void main() {
       await tester.pumpWidget(DeltaLocalForceApp(settings: settings));
       await tester.pumpAndSettle();
 
-      expect(find.text('DELTA LOCAL FORCE'), findsOneWidget);
+      expect(find.text('DELTA NAWAF'), findsOneWidget);
       expect(find.text('اللعب ضد الكمبيوتر (3D فردي)'), findsOneWidget);
       expect(find.text('إنشاء غرفة (مضيف)'), findsOneWidget);
       expect(find.text('انضمام لغرفة'), findsOneWidget);

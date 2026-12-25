@@ -320,7 +320,7 @@ class HostGameServer {
         request.response
           ..statusCode = HttpStatus.ok
           ..headers.contentType = ContentType('application', 'vnd.android.package-archive')
-          ..headers.set('Content-Disposition', 'attachment; filename="DeltaLocalForce.apk"')
+          ..headers.set('Content-Disposition', 'attachment; filename="DeltaNAWAF.apk"')
           ..headers.contentLength = len;
         await request.response.addStream(file.openRead());
         await request.response.close();
@@ -336,7 +336,7 @@ class HostGameServer {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Delta Local Force</title>
+<title>Delta NAWAF</title>
 <style>
   body { background:#0e1310; color:#f0f4ee; font-family:sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:20px; box-sizing:border-box; }
   .card { background:#18211b; border:1px solid #304035; border-radius:18px; padding:28px; max-width:420px; width:100%; text-align:center; }
@@ -348,10 +348,10 @@ class HostGameServer {
 </head>
 <body>
   <div class="card">
-    <h1>Delta Local Force</h1>
+    <h1>Delta NAWAF</h1>
     <p>غرفة اللعب المحلية جاهزة بدون إنترنت</p>
     <div class="code">#${config.roomCode}</div>
-    ${hasApk ? '<a class="btn" href="/download.apk">تحميل لعبة Delta Local Force (APK)</a><p style="font-size:13px;margin-top:14px;">بعد التحميل ثبّت التطبيق ثم امسح رمز الغرفة للانضمام فورًا.</p>' : '<p>افتح التطبيق وأدخل رمز الغرفة أو امسح رمز QR للانضمام.</p>'}
+    ${hasApk ? '<a class="btn" href="/download.apk">تحميل لعبة Delta NAWAF (APK)</a><p style="font-size:13px;margin-top:14px;">بعد التحميل ثبّت التطبيق ثم امسح رمز الغرفة للانضمام فورًا.</p>' : '<p>افتح التطبيق وأدخل رمز الغرفة أو امسح رمز QR للانضمام.</p>'}
   </div>
 </body>
 </html>
@@ -523,7 +523,7 @@ class HostGameServer {
       const Duration(milliseconds: 50),
       (_) {
         final sim = _sim;
-        if (sim == null) return;
+        if (sim == null || sim.isPaused) return;
         final snap = sim.step(NetMsg.tickDt);
         _phase = snap.phase;
         _latestSnapshot = snap;

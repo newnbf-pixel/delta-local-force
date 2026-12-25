@@ -97,6 +97,9 @@ class _ResultScreenState extends State<ResultScreen> {
 
     return PopScope(
       canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
       child: Scaffold(
         appBar: AppBar(
           title: Text(s.roundOver),

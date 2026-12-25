@@ -268,7 +268,7 @@
     document.getElementById('canvas-host').appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 1.5, 4200);
+    camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 4200);
     scene.add(camera);
 
     buildAll6WeaponViewmodels();
@@ -301,6 +301,16 @@
     }
   }
 
+  function addPart(parent, geo, mat, x, y, z, rx, ry, rz) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x || 0, y || 0, z || 0);
+    if (rx) m.rotation.x = rx;
+    if (ry) m.rotation.y = ry;
+    if (rz) m.rotation.z = rz;
+    parent.add(m);
+    return m;
+  }
+
   function buildAll6WeaponViewmodels() {
     weaponRig = new THREE.Group();
     camera.add(weaponRig);
@@ -318,16 +328,12 @@
 
     // 1. M4A1 Tactical Assault Rifle
     const assault = new THREE.Group();
-    assault.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.56), gunMetal), { position: new THREE.Vector3(0, 0.02, -0.05) }));
-    assault.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.42), tanStock), { position: new THREE.Vector3(0, 0.01, -0.52) }));
-    const aBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.46, 10), gunMetal);
-    aBarrel.rotation.x = Math.PI / 2; aBarrel.position.set(0, 0.03, -0.92); assault.add(aBarrel);
-    const aMag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.10), darkPoly);
-    aMag.position.set(0, -0.14, -0.18); aMag.rotation.x = 0.22; assault.add(aMag);
-    const aOptic = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.14), darkPoly);
-    aOptic.position.set(0, 0.125, -0.04); assault.add(aOptic);
-    const aDot = new THREE.Mesh(new THREE.CircleGeometry(0.01, 8), redGlow);
-    aDot.position.set(0, 0.125, 0.035); assault.add(aDot);
+    addPart(assault, new THREE.BoxGeometry(0.11, 0.13, 0.56), gunMetal, 0, 0.02, -0.05);
+    addPart(assault, new THREE.BoxGeometry(0.09, 0.11, 0.42), tanStock, 0, 0.01, -0.52);
+    addPart(assault, new THREE.CylinderGeometry(0.02, 0.024, 0.46, 10), gunMetal, 0, 0.03, -0.92, Math.PI / 2);
+    addPart(assault, new THREE.BoxGeometry(0.06, 0.24, 0.10), darkPoly, 0, -0.14, -0.18, 0.22);
+    addPart(assault, new THREE.BoxGeometry(0.075, 0.075, 0.14), darkPoly, 0, 0.125, -0.04);
+    addPart(assault, new THREE.CircleGeometry(0.01, 8), redGlow, 0, 0.125, 0.035);
     addGlovedHands(assault, sleeveMat, gloveMat, [-0.04, -0.07, -0.44], [0.02, -0.11, 0.16]);
     assault.position.set(0.30, -0.33, -0.66);
     weaponRig.add(assault);
@@ -335,16 +341,12 @@
 
     // 2. M24 Tactical Sniper Rifle
     const sniper = new THREE.Group();
-    sniper.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.95), tanStock), { position: new THREE.Vector3(0, -0.04, 0.12) }));
-    sniper.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.45), gunMetal), { position: new THREE.Vector3(0, 0.03, -0.05) }));
-    const sBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 1.15, 10), gunMetal);
-    sBarrel.rotation.x = Math.PI / 2; sBarrel.position.set(0, 0.04, -0.78); sniper.add(sBarrel);
-    const sSupp = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 10), darkPoly);
-    sSupp.rotation.x = Math.PI / 2; sSupp.position.set(0, 0.04, -1.42); sniper.add(sSupp);
-    const sScope = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 0.48, 12), gunMetal);
-    sScope.rotation.x = Math.PI / 2; sScope.position.set(0, 0.135, -0.08); sniper.add(sScope);
-    const sLens = new THREE.Mesh(new THREE.CircleGeometry(0.034, 12), lensMat);
-    sLens.position.set(0, 0.135, 0.165); sniper.add(sLens);
+    addPart(sniper, new THREE.BoxGeometry(0.11, 0.14, 0.95), tanStock, 0, -0.04, 0.12);
+    addPart(sniper, new THREE.BoxGeometry(0.1, 0.11, 0.45), gunMetal, 0, 0.03, -0.05);
+    addPart(sniper, new THREE.CylinderGeometry(0.022, 0.028, 1.15, 10), gunMetal, 0, 0.04, -0.78, Math.PI / 2);
+    addPart(sniper, new THREE.CylinderGeometry(0.035, 0.035, 0.28, 10), darkPoly, 0, 0.04, -1.42, Math.PI / 2);
+    addPart(sniper, new THREE.CylinderGeometry(0.042, 0.036, 0.48, 12), gunMetal, 0, 0.135, -0.08, Math.PI / 2);
+    addPart(sniper, new THREE.CircleGeometry(0.034, 12), lensMat, 0, 0.135, 0.165);
     addGlovedHands(sniper, sleeveMat, gloveMat, [-0.04, -0.09, -0.46], [0.02, -0.11, 0.16]);
     sniper.position.set(0.32, -0.34, -0.68);
     weaponRig.add(sniper);
@@ -352,11 +354,9 @@
 
     // 3. MP5 Tactical SMG
     const smg = new THREE.Group();
-    smg.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.42), darkPoly), { position: new THREE.Vector3(0, 0.02, -0.08) }));
-    const smgSupp = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.34, 10), gunMetal);
-    smgSupp.rotation.x = Math.PI / 2; smgSupp.position.set(0, 0.02, -0.44); smg.add(smgSupp);
-    const smgMag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.26, 0.065), gunMetal);
-    smgMag.position.set(0, -0.15, -0.22); smgMag.rotation.x = 0.26; smg.add(smgMag);
+    addPart(smg, new THREE.BoxGeometry(0.09, 0.11, 0.42), darkPoly, 0, 0.02, -0.08);
+    addPart(smg, new THREE.CylinderGeometry(0.03, 0.03, 0.34, 10), gunMetal, 0, 0.02, -0.44, Math.PI / 2);
+    addPart(smg, new THREE.BoxGeometry(0.045, 0.26, 0.065), gunMetal, 0, -0.15, -0.22, 0.26);
     addGlovedHands(smg, sleeveMat, gloveMat, [-0.04, -0.07, -0.30], [0.02, -0.10, 0.12]);
     smg.position.set(0.28, -0.31, -0.60);
     weaponRig.add(smg);
@@ -364,13 +364,10 @@
 
     // 4. M870 Tactical Shotgun
     const shotgun = new THREE.Group();
-    shotgun.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.50), gunMetal), { position: new THREE.Vector3(0, 0.01, -0.04) }));
-    const sgTop = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.92, 10), gunMetal);
-    sgTop.rotation.x = Math.PI / 2; sgTop.position.set(0, 0.055, -0.68); shotgun.add(sgTop);
-    const sgTube = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.80, 10), darkPoly);
-    sgTube.rotation.x = Math.PI / 2; sgTube.position.set(0, -0.005, -0.62); shotgun.add(sgTube);
-    const sgPump = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.09, 0.28), woodMat);
-    sgPump.position.set(0, -0.02, -0.52); shotgun.add(sgPump);
+    addPart(shotgun, new THREE.BoxGeometry(0.11, 0.13, 0.50), gunMetal, 0, 0.01, -0.04);
+    addPart(shotgun, new THREE.CylinderGeometry(0.028, 0.028, 0.92, 10), gunMetal, 0, 0.055, -0.68, Math.PI / 2);
+    addPart(shotgun, new THREE.CylinderGeometry(0.024, 0.024, 0.80, 10), darkPoly, 0, -0.005, -0.62, Math.PI / 2);
+    addPart(shotgun, new THREE.BoxGeometry(0.10, 0.09, 0.28), woodMat, 0, -0.02, -0.52);
     addGlovedHands(shotgun, sleeveMat, gloveMat, [-0.03, -0.08, -0.52], [0.02, -0.11, 0.16]);
     shotgun.position.set(0.31, -0.34, -0.66);
     weaponRig.add(shotgun);
@@ -378,11 +375,10 @@
 
     // 5. M9 Tactical Pistol
     const pistol = new THREE.Group();
-    pistol.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.42), gunMetal), { position: new THREE.Vector3(0, 0.04, -0.08) }));
-    const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.19, 0.11), darkPoly);
-    pGrip.position.set(0, -0.08, 0.06); pGrip.rotation.x = 0.22; pistol.add(pGrip);
-    pistol.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.014, 0.012), greenGlow), { position: new THREE.Vector3(-0.02, 0.09, 0.11) }));
-    pistol.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.014, 0.012), greenGlow), { position: new THREE.Vector3(0.02, 0.09, 0.11) }));
+    addPart(pistol, new THREE.BoxGeometry(0.075, 0.085, 0.42), gunMetal, 0, 0.04, -0.08);
+    addPart(pistol, new THREE.BoxGeometry(0.068, 0.19, 0.11), darkPoly, 0, -0.08, 0.06, 0.22);
+    addPart(pistol, new THREE.BoxGeometry(0.012, 0.014, 0.012), greenGlow, -0.02, 0.09, 0.11);
+    addPart(pistol, new THREE.BoxGeometry(0.012, 0.014, 0.012), greenGlow, 0.02, 0.09, 0.11);
     addGlovedHands(pistol, sleeveMat, gloveMat, null, [0.0, -0.10, 0.09]);
     pistol.position.set(0.27, -0.30, -0.62);
     weaponRig.add(pistol);
@@ -390,10 +386,9 @@
 
     // 6. Combat Knife
     const knife = new THREE.Group();
-    const kHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, 0.22, 8), darkPoly);
-    kHandle.rotation.x = Math.PI / 2.2; kHandle.position.set(0, -0.04, 0.12); knife.add(kHandle);
-    knife.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 0.025), gunMetal), { position: new THREE.Vector3(0, 0, 0.01) }));
-    knife.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.058, 0.38), steelBlade), { position: new THREE.Vector3(0, 0.01, -0.19) }));
+    addPart(knife, new THREE.CylinderGeometry(0.025, 0.028, 0.22, 8), darkPoly, 0, -0.04, 0.12, Math.PI / 2.2);
+    addPart(knife, new THREE.BoxGeometry(0.09, 0.025, 0.025), gunMetal, 0, 0, 0.01);
+    addPart(knife, new THREE.BoxGeometry(0.012, 0.058, 0.38), steelBlade, 0, 0.01, -0.19);
     addGlovedHands(knife, sleeveMat, gloveMat, null, [0.0, -0.06, 0.14]);
     knife.position.set(0.32, -0.28, -0.58);
     knife.rotation.set(0.15, 0.25, -0.2);
@@ -742,8 +737,8 @@
       const box = new THREE.Mesh(new THREE.BoxGeometry(16, 12, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }));
       g.add(box);
       const crossMat = new THREE.MeshBasicMaterial({ color: 0xe53935 });
-      g.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(9, 3, 13), crossMat)));
-      g.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(3, 9, 13), crossMat)));
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(9, 3, 13), crossMat));
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(3, 9, 13), crossMat));
     } else if (type === 'gold') {
       const gem = new THREE.Mesh(new THREE.OctahedronGeometry(11, 0), coreMat);
       g.add(gem);
@@ -1029,9 +1024,17 @@
     }
   }
 
+  let rafId = null;
+  let engineDisposed = false;
+  let enginePaused = false;
   let lastFrameTime = performance.now();
   function animate(now) {
-    requestAnimationFrame(animate);
+    if (engineDisposed) return;
+    rafId = requestAnimationFrame(animate);
+    if (enginePaused) {
+      lastFrameTime = now;
+      return;
+    }
     const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
     lastFrameTime = now;
 
@@ -1412,9 +1415,26 @@
     },
 
     unlockAudio() { window.DeltaAudio3D.unlock(); },
-    setMuted(muted) { window.DeltaAudio3D.setMuted(muted); }
+    setMuted(muted) { window.DeltaAudio3D.setMuted(muted); },
+    setPaused(paused) {
+      enginePaused = !!paused;
+      window.DeltaAudio3D.setPaused(enginePaused);
+    },
+    shutdown() {
+      engineDisposed = true;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      window.DeltaAudio3D.stopAll();
+      try {
+        if (renderer) {
+          renderer.dispose();
+        }
+      } catch (_) {}
+    }
   };
 
   initRenderer();
-  requestAnimationFrame(animate);
+  rafId = requestAnimationFrame(animate);
 })();

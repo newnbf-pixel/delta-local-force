@@ -390,9 +390,38 @@ window.DeltaAudio3D = (function () {
     }
   }
 
+  function setPaused(paused) {
+    if (!ctx) return;
+    if (paused) {
+      ctx.suspend().catch(() => {});
+    } else if (!muted) {
+      ctx.resume().catch(() => {});
+    }
+  }
+
+  function stopAll() {
+    try {
+      if (windSource) {
+        windSource.stop();
+        windSource.disconnect();
+        windSource = null;
+      }
+    } catch (_) {}
+    try {
+      if (ctx) {
+        ctx.close().catch(() => {});
+        ctx = null;
+        masterGain = null;
+        reverbNode = null;
+      }
+    } catch (_) {}
+  }
+
   return {
     unlock: ensureContext,
     setMuted,
+    setPaused,
+    stopAll,
     playWeaponShot,
     playKnifeSlash,
     playPickup,
