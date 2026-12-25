@@ -132,6 +132,49 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
+  Future<void> _editPlayerName(AppStrings s) async {
+    final current = widget.session.localLobbyPlayer?.name ?? widget.settings.playerName;
+    final ctrl = TextEditingController(text: current);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: DeltaTheme.surface,
+        title: Text(s.editPlayerNameBtn),
+        content: TextField(
+          controller: ctrl,
+          maxLength: 18,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: s.playerNameHint,
+            prefixIcon: const Icon(Icons.edit, color: DeltaTheme.sandAccent),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.cancel),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(minimumSize: const Size(96, 44)),
+            child: Text(s.saveNameBtn),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newName != null && newName.isNotEmpty && mounted) {
+      await widget.settings.setPlayerName(newName);
+      widget.session.renameLocalPlayer(newName);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${s.nameSavedMsg}: $newName')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
@@ -159,6 +202,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
             onPressed: _leave,
           ),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.edit, color: DeltaTheme.sandAccent),
+              tooltip: s.editPlayerNameBtn,
+              onPressed: () => _editPlayerName(s),
+            ),
             if (session.isHost)
               IconButton(
                 icon: const Icon(Icons.refresh, color: DeltaTheme.sandAccent),

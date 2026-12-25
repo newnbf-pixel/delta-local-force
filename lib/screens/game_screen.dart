@@ -320,11 +320,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   }
 
   void _applyLookDelta(Offset delta) {
-    final sens = _scoped
-        ? (_weapon == WeaponType.sniper ? 0.0020 : 0.0040)
-        : 0.0058;
+    final baseSens = _scoped
+        ? (_weapon == WeaponType.sniper ? 0.0018 : 0.0036)
+        : 0.0052;
+    // Smooth precision acceleration curve: ultra-fine micro-aim for slow drags, responsive turn on flicks!
+    final speed = delta.distance;
+    final curve = (0.72 + (speed / 28.0).clamp(0.0, 0.72));
+    final sens = baseSens * curve * widget.settings.aimSensitivity;
     _yaw += delta.dx * sens;
-    _pitch = (_pitch - delta.dy * sens * 0.72).clamp(-0.54, 0.54);
+    _pitch = (_pitch - delta.dy * sens * 0.76).clamp(-0.62, 0.62);
     _sync3dLook();
   }
 
@@ -370,6 +374,49 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _showRenameDialogInGame(AppStrings s) async {
+    final current = widget.session.localLobbyPlayer?.name ?? widget.settings.playerName;
+    final ctrl = TextEditingController(text: current);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: DeltaTheme.surface,
+        title: Text(s.editPlayerNameBtn),
+        content: TextField(
+          controller: ctrl,
+          maxLength: 18,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: s.playerNameHint,
+            prefixIcon: const Icon(Icons.edit, color: DeltaTheme.sandAccent),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.cancel),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(minimumSize: const Size(96, 44)),
+            child: Text(s.saveNameBtn),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newName != null && newName.isNotEmpty && mounted) {
+      await widget.settings.setPlayerName(newName);
+      widget.session.renameLocalPlayer(newName);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${s.nameSavedMsg}: $newName')),
+        );
+      }
+    }
+  }
+
   Future<void> _openPauseMenu(AppStrings s) async {
     if (_exiting || _dialogOpen) return;
     _dialogOpen = true;
@@ -382,50 +429,93 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final action = await showDialog<String>(
       context: context,
       barrierDismissible: true,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: DeltaTheme.surface,
-        title: Row(
-          children: [
-            const Icon(Icons.pause_circle, color: DeltaTheme.sandAccent),
-            const SizedBox(width: 8),
-            Expanded(child: Text(s.pausedTitle)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ElevatedButton.icon(
-              onPressed: () => Navigator.of(ctx).pop('resume'),
-              icon: const Icon(Icons.play_arrow),
-              label: Text(s.resumeBtn),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final sens = widget.settings.aimSensitivity;
+          return AlertDialog(
+            backgroundColor: DeltaTheme.surface,
+            title: Row(
+              children: [
+                const Icon(Icons.pause_circle, color: DeltaTheme.sandAccent),
+                const SizedBox(width: 8),
+                Expanded(child: Text(s.pausedTitle)),
+              ],
             ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () => Navigator.of(ctx).pop('map'),
-              icon: const Icon(Icons.map, color: DeltaTheme.sandAccent),
-              label: Text(s.openMapBtn),
-            ),
-            if (isHost) ...[
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(ctx).pop('finish'),
-                icon: const Icon(Icons.emoji_events, color: DeltaTheme.sandAccent),
-                label: Text(s.finishAndScoreBtn),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Aim Sensitivity Precision Slider
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.aimSensitivityLabel,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        '${sens.toStringAsFixed(1)}x',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: DeltaTheme.sandAccent,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: sens,
+                    min: 0.4,
+                    max: 2.0,
+                    divisions: 16,
+                    activeColor: DeltaTheme.sandAccent,
+                    onChanged: (v) {
+                      widget.settings.setAimSensitivity(v);
+                      setDialogState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  ElevatedButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('resume'),
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text(s.resumeBtn),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('rename'),
+                    icon: const Icon(Icons.edit, color: DeltaTheme.sandAccent),
+                    label: Text(s.editPlayerNameBtn),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('map'),
+                    icon: const Icon(Icons.map, color: DeltaTheme.sandAccent),
+                    label: Text(s.openMapBtn),
+                  ),
+                  if (isHost) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.of(ctx).pop('finish'),
+                      icon: const Icon(Icons.emoji_events, color: DeltaTheme.sandAccent),
+                      label: Text(s.finishAndScoreBtn),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('leave'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: DeltaTheme.danger,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.exit_to_app),
+                    label: Text(s.leaveRoom),
+                  ),
+                ],
               ),
-            ],
-            const SizedBox(height: 10),
-            ElevatedButton.icon(
-              onPressed: () => Navigator.of(ctx).pop('leave'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: DeltaTheme.danger,
-                foregroundColor: Colors.white,
-              ),
-              icon: const Icon(Icons.exit_to_app),
-              label: Text(s.leaveRoom),
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
 
@@ -443,6 +533,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (action == 'map') {
       _openTacticalMap(s);
       return;
+    }
+    if (action == 'rename') {
+      _dialogOpen = true;
+      await _showRenameDialogInGame(s);
+      _dialogOpen = false;
+      if (!mounted || _exiting) return;
     }
 
     _set3dPaused(false);

@@ -543,6 +543,17 @@ class HostGameServer {
     _sim?.setPaused(paused);
   }
 
+  void renamePlayer(String playerId, String newName) {
+    final cleaned = newName.trim();
+    if (cleaned.isEmpty) return;
+    final idx = _players.indexWhere((p) => p.id == playerId);
+    if (idx != -1) {
+      _players[idx] = _players[idx].copyWith(name: cleaned);
+      _broadcastLobby();
+    }
+    _sim?.renamePlayer(playerId, cleaned);
+  }
+
   /// Lets Host / Solo player end the endless match whenever they want and view scoreboard.
   void finishMatchNow() {
     final sim = _sim;

@@ -6,13 +6,14 @@ import '../models/weapon.dart';
 
 class _SimPlayer {
   final String id;
-  final String name;
+  String name;
   final int colorIndex;
   final bool isBot;
   double x;
   double y;
   double z;
   double angle;
+  double pitch = 0;
   double hp = 100;
   double armor = 25;
   bool alive = true;
@@ -31,12 +32,15 @@ class _SimPlayer {
   int streak = 0;
   PlayerInput lastInput = const PlayerInput();
 
-  // Tactical AI state
+  // Tactical AI state (realistic human-like vision cone + reaction delay)
   double aiWaypointX = 1200;
   double aiWaypointY = 900;
   double aiStrafeDir = 1.0;
   double aiDecisionTimer = 0;
   double aiAimJitter = 0;
+  double aiReactionTimer = 0;
+  String? aiAlertTargetId;
+  double aiAlertTimer = 0;
 
   _SimPlayer({
     required this.id,
@@ -48,6 +52,14 @@ class _SimPlayer {
     required this.angle,
     this.isBot = false,
   });
+
+  double get eyeHeight => stance == PlayerStance.prone
+      ? 11.0
+      : (stance == PlayerStance.crouching ? 21.0 : 32.0);
+
+  double get bodyHeight => stance == PlayerStance.prone
+      ? 14.0
+      : (stance == PlayerStance.crouching ? 27.0 : 40.0);
 
   PlayerSnapshot toSnapshot() => PlayerSnapshot(
         id: id,
@@ -75,49 +87,43 @@ class _SimPlayer {
       );
 }
 
-class _SimProjectile {
+class _VisualTracer {
   final int id;
   final String ownerId;
   final WeaponType weapon;
-  double x;
-  double y;
-  double z;
-  double prevX;
-  double prevY;
-  final double vx;
-  final double vy;
-  final double damage;
-  double remainingRange;
+  final double startX;
+  final double startY;
+  final double endX;
+  final double endY;
+  final double z;
+  double life = 0.08;
 
-  _SimProjectile({
+  _VisualTracer({
     required this.id,
     required this.ownerId,
     required this.weapon,
-    required this.x,
-    required this.y,
+    required this.startX,
+    required this.startY,
+    required this.endX,
+    required this.endY,
     required this.z,
-    required this.vx,
-    required this.vy,
-    required this.damage,
-    required this.remainingRange,
-  })  : prevX = x,
-        prevY = y;
+  });
 
   ProjectileSnapshot toSnapshot() => ProjectileSnapshot(
         id: id,
         ownerId: ownerId,
         weapon: weapon,
-        x: x,
-        y: y,
+        x: endX,
+        y: endY,
         z: z,
-        prevX: prevX,
-        prevY: prevY,
+        prevX: startX,
+        prevY: startY,
       );
 }
 
 class _SimPickup {
   final int id;
-  final String type; // gold, medkit, armor, boost
+  final String type;
   final double x;
   final double y;
   bool active = true;
@@ -138,25 +144,27 @@ class _SimPickup {
       );
 }
 
-/// Authoritative game simulation engine running on Host / Solo local instance.
-/// Supports Endless Open Play (no time limit, respawns, score & rewards, Pause, manual End)
-/// AND classic Last-Man-Standing mode.
+/// Authoritative game simulation engine with:
+/// - Enterable 2-story 3D elevation & staircase physics
+/// - Instant precision 3D hitscan ballistics (razor-sharp mobile aiming + headshots!)
+/// - Realistic AI vision cone (130 deg FOV, reaction delay, no psychic hiding!)
+/// - Endless open play (no time limit, respawns, pickups, scoring, pause, manual finish)
 class GameSimulationEngine {
   static const double playerRadius = 17.5;
-  static const double bulletHitRadius = 22.0; // Generous crisp FPS hit registration
+  static const double bulletHitRadius = 25.0; // Crisp reliable mobile FPS hit registration
   static const double baseMoveSpeed = 205.0;
   static const double sprintFactor = 1.32;
   static const double crouchSpeedFactor = 0.65;
   static const double proneSpeedFactor = 0.36;
   static const double countdownDuration = 3.0;
-  static const double pickupRadius = 34.0;
+  static const double pickupRadius = 36.0;
 
   final GameMap map;
   final MatchMode mode;
   final math.Random _rng = math.Random();
 
   int _tick = 0;
-  int _nextProjectileId = 1;
+  int _nextTracerId = 1;
   GamePhase _phase = GamePhase.lobby;
   double _countdownSec = 0;
   double _elapsedTimeSec = 0;
@@ -164,7 +172,7 @@ class GameSimulationEngine {
   MatchResult? _result;
 
   final Map<String, _SimPlayer> _players = {};
-  final List<_SimProjectile> _projectiles = [];
+  final List<_VisualTracer> _tracers = [];
   final List<_SimPickup> _pickups = [];
   final List<CombatEvent> _pendingEvents = [];
 
@@ -183,7 +191,15 @@ class GameSimulationEngine {
     }
   }
 
-  /// Allows the Host / Solo player to end their endless session whenever THEY choose!
+  void renamePlayer(String playerId, String newName) {
+    final cleaned = newName.trim();
+    if (cleaned.isEmpty) return;
+    final p = _players[playerId];
+    if (p != null) {
+      p.name = cleaned;
+    }
+  }
+
   WorldSnapshot finishMatchNow() {
     if (_phase == GamePhase.finished) return _buildSnapshot();
     _paused = false;
@@ -201,8 +217,8 @@ class GameSimulationEngine {
 
   void startMatch(List<LobbyPlayer> lobbyPlayers) {
     _tick = 0;
-    _nextProjectileId = 1;
-    _projectiles.clear();
+    _nextTracerId = 1;
+    _tracers.clear();
     _pendingEvents.clear();
     _players.clear();
     _pickups.clear();
@@ -216,13 +232,14 @@ class GameSimulationEngine {
       final p = connected[i];
       final sp = spawns[i % spawns.length];
       final isBot = p.id.startsWith('bot_');
+      final startZ = map.terrainHeight(sp.x, sp.y);
       final simP = _SimPlayer(
         id: p.id,
         name: p.name,
         colorIndex: p.colorIndex,
         x: sp.x,
         y: sp.y,
-        z: map.surfaceHeight(sp.x, sp.y),
+        z: map.surfaceHeight(sp.x, sp.y, currentZ: startZ),
         angle: sp.facingAngle,
         isBot: isBot,
       );
@@ -232,7 +249,6 @@ class GameSimulationEngine {
       _players[p.id] = simP;
     }
 
-    // Spawn all tactical rewards & pickups across the map
     for (var i = 0; i < map.pickupSpawns.length; i++) {
       final ps = map.pickupSpawns[i];
       _pickups.add(_SimPickup(
@@ -278,11 +294,18 @@ class GameSimulationEngine {
       return _buildSnapshot();
     }
 
+    // Decay short-lived 3D visual tracers
+    for (final tr in _tracers) {
+      tr.life -= dt;
+    }
+    _tracers.removeWhere((tr) => tr.life <= 0);
+
     if (_phase == GamePhase.countdown) {
       _countdownSec -= dt;
       for (final p in _players.values) {
         if (!p.alive || p.isBot) continue;
         p.angle = p.lastInput.aimAngle;
+        p.pitch = p.lastInput.aimPitch;
         p.weapon = p.lastInput.weapon;
         p.stance = p.lastInput.stance;
       }
@@ -299,26 +322,20 @@ class GameSimulationEngine {
 
     _elapsedTimeSec += dt;
 
-    // 1. Update pickups respawn timers
     for (final pk in _pickups) {
       if (!pk.active) {
         pk.respawnTimer -= dt;
-        if (pk.respawnTimer <= 0) {
-          pk.active = true;
-        }
+        if (pk.respawnTimer <= 0) pk.active = true;
       }
     }
 
-    // 2. Update players (including Endless Mode automatic respawns!)
     for (final p in _players.values) {
       if (!p.connected) continue;
 
       if (!p.alive) {
         if (mode == MatchMode.endless) {
           p.respawnTimer -= dt;
-          if (p.respawnTimer <= 0) {
-            _respawnPlayer(p);
-          }
+          if (p.respawnTimer <= 0) _respawnPlayer(p);
         }
         continue;
       }
@@ -331,21 +348,19 @@ class GameSimulationEngine {
       if (p.postShotSlowTimer > 0) {
         p.postShotSlowTimer = math.max(0, p.postShotSlowTimer - dt);
       }
-      if (p.revealTimer > 0) {
-        p.revealTimer = math.max(0, p.revealTimer - dt);
-      }
-      if (p.boostTimer > 0) {
-        p.boostTimer = math.max(0, p.boostTimer - dt);
-      }
+      if (p.revealTimer > 0) p.revealTimer = math.max(0, p.revealTimer - dt);
+      if (p.boostTimer > 0) p.boostTimer = math.max(0, p.boostTimer - dt);
+      if (p.aiAlertTimer > 0) p.aiAlertTimer = math.max(0, p.aiAlertTimer - dt);
 
       final input = p.lastInput;
       p.angle = input.aimAngle;
+      p.pitch = input.aimPitch;
       p.weapon = input.weapon;
       p.stance = input.stance;
 
       final wSpec = WeaponSpec.of(p.weapon);
       var speed = baseMoveSpeed * wSpec.moveSpeedBonus;
-      if (p.isBot) speed *= 0.82;
+      if (p.isBot) speed *= 0.80;
       if (p.boostTimer > 0) speed *= 1.22;
 
       var mx = input.moveX;
@@ -356,7 +371,6 @@ class GameSimulationEngine {
         my /= mag;
       }
 
-      // Sprint only applies when standing & actively moving
       final isSprinting =
           input.sprinting && p.stance == PlayerStance.standing && mag > 0.72 && !input.firing;
       p.sprinting = isSprinting;
@@ -376,17 +390,23 @@ class GameSimulationEngine {
       if (mag > 0.05) {
         final nextX = p.x + mx * speed * dt;
         final nextY = p.y + my * speed * dt;
-        final resolved = map.resolvePlayerPosition(nextX, nextY, playerRadius);
+        final resolved = map.resolvePlayerPosition(
+          nextX,
+          nextY,
+          playerRadius,
+          playerZ: p.z,
+        );
         p.x = resolved.$1;
         p.y = resolved.$2;
       }
-      p.z = map.surfaceHeight(p.x, p.y);
+      // Smooth multi-story surface tracking (stay on ground floor OR climb stairs to 2nd floor!)
+      final targetZ = map.surfaceHeight(p.x, p.y, currentZ: p.z);
+      p.z = targetZ;
 
       final inBushOrTrench = map.isInsideHidingSpot(p.x, p.y);
       p.hidden = (inBushOrTrench && (p.stance != PlayerStance.standing || mag < 0.2)) ||
           (p.stance == PlayerStance.prone && mag < 0.15);
 
-      // Collect nearby active pickups / rewards
       for (final pk in _pickups) {
         if (!pk.active) continue;
         final dx = pk.x - p.x;
@@ -401,17 +421,12 @@ class GameSimulationEngine {
       }
     }
 
-    // 3. Advance projectiles & check hits
-    _updateProjectiles(dt);
-
-    // 4. Win check (only ends automatically in lastStanding mode or if all others disconnected!)
     _checkWinCondition();
 
     return _buildSnapshot();
   }
 
   void _respawnPlayer(_SimPlayer p) {
-    // Pick the spawn point farthest from alive opponents
     SpawnPoint best = map.spawns.first;
     double bestMinDist = -1;
     for (final sp in map.spawns) {
@@ -429,8 +444,9 @@ class GameSimulationEngine {
 
     p.x = best.x;
     p.y = best.y;
-    p.z = map.surfaceHeight(best.x, best.y);
+    p.z = map.terrainHeight(best.x, best.y);
     p.angle = best.facingAngle;
+    p.pitch = 0;
     p.hp = 100;
     p.armor = 25;
     p.alive = true;
@@ -475,25 +491,51 @@ class GameSimulationEngine {
     ));
   }
 
+  /// Realistic Tactical AI:
+  /// - Uses a natural 130-degree forward vision cone (NO psychic 360-degree sensing!)
+  /// - Only reacts to targets behind them if alerted by nearby gunshots or taking damage
+  /// - Does NOT automatically crouch/hide when spotting the player — fights boldly in the open!
   void _updateBotAi(_SimPlayer bot, double dt) {
     bot.aiDecisionTimer -= dt;
     if (bot.aiDecisionTimer <= 0) {
-      bot.aiDecisionTimer = 0.75 + _rng.nextDouble() * 1.2;
+      bot.aiDecisionTimer = 0.8 + _rng.nextDouble() * 1.2;
       bot.aiStrafeDir = _rng.nextBool() ? 1.0 : -1.0;
-      bot.aiAimJitter = (_rng.nextDouble() - 0.5) * 0.16;
+      bot.aiAimJitter = (_rng.nextDouble() - 0.5) * 0.14;
     }
 
     _SimPlayer? target;
     double bestDist = double.infinity;
+    const double halfFovRad = 1.13; // ~65 deg half-angle = 130 deg natural human vision cone
 
     for (final other in _players.values) {
       if (other.id == bot.id || !other.alive || !other.connected) continue;
       final dx = other.x - bot.x;
       final dy = other.y - bot.y;
       final dist = math.sqrt(dx * dx + dy * dy);
-      if (dist > 780) continue;
-      if (other.hidden && other.revealTimer <= 0 && dist > 120) continue;
-      if (!map.hasLineOfSight(bot.x, bot.y, other.x, other.y)) continue;
+      if (dist > 720) continue;
+
+      // Respect stealth hiding in bushes/prone/buildings
+      if (other.hidden && other.revealTimer <= 0 && dist > 110) continue;
+
+      // Forward vision cone check! Bots can't see behind their back unless recently alerted by gunfire/hit!
+      final toOther = math.atan2(dy, dx);
+      final angleDiff = _normalizeAngle(toOther - bot.angle).abs();
+      final isAlertedToThis = bot.aiAlertTimer > 0 && bot.aiAlertTargetId == other.id;
+      if (angleDiff > halfFovRad && !isAlertedToThis && dist > 68) {
+        continue;
+      }
+
+      if (!map.hasLineOfSight(
+        bot.x,
+        bot.y,
+        other.x,
+        other.y,
+        z1: bot.z + bot.eyeHeight,
+        z2: other.z + other.eyeHeight,
+      )) {
+        continue;
+      }
+
       if (dist < bestDist) {
         bestDist = dist;
         target = other;
@@ -501,18 +543,30 @@ class GameSimulationEngine {
     }
 
     if (target != null) {
+      // Natural human reaction pause (~0.4s) when first spotting a target
+      if (bot.aiAlertTargetId != target.id) {
+        bot.aiAlertTargetId = target.id;
+        bot.aiReactionTimer = 0.42;
+      }
+      bot.aiAlertTimer = 4.0;
+      if (bot.aiReactionTimer > 0) {
+        bot.aiReactionTimer = math.max(0, bot.aiReactionTimer - dt);
+      }
+
       final dx = target.x - bot.x;
       final dy = target.y - bot.y;
       final desiredAngle = math.atan2(dy, dx) + bot.aiAimJitter;
+      final dz = (target.z + target.bodyHeight * 0.65) - (bot.z + bot.eyeHeight);
+      final desiredPitch = math.atan2(dz, math.max(10.0, bestDist)).clamp(-0.5, 0.5);
+
       final turnStep = _normalizeAngle(desiredAngle - bot.angle);
-      final newAngle = bot.angle + turnStep.clamp(-3.3 * dt, 3.3 * dt);
+      final newAngle = bot.angle + turnStep.clamp(-3.0 * dt, 3.0 * dt);
 
       WeaponType chosenWeapon;
       double mx = 0;
       double my = 0;
-      PlayerStance st = PlayerStance.standing;
 
-      if (bestDist < 76) {
+      if (bestDist < 74) {
         chosenWeapon = WeaponType.knife;
         mx = math.cos(desiredAngle);
         my = math.sin(desiredAngle);
@@ -521,70 +575,60 @@ class GameSimulationEngine {
         final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
         mx = math.cos(strafe) * 0.8;
         my = math.sin(strafe) * 0.8;
-      } else if (bestDist < 420) {
+      } else if (bestDist < 480) {
         chosenWeapon = bot.colorIndex % 2 == 0 ? WeaponType.assault : WeaponType.smg;
         final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
-        mx = math.cos(strafe) * 0.72 + math.cos(desiredAngle) * 0.25;
-        my = math.sin(strafe) * 0.72 + math.sin(desiredAngle) * 0.25;
+        mx = math.cos(strafe) * 0.7 + math.cos(desiredAngle) * 0.25;
+        my = math.sin(strafe) * 0.7 + math.sin(desiredAngle) * 0.25;
       } else {
         chosenWeapon = WeaponType.sniper;
-        st = PlayerStance.crouching;
         final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
-        mx = math.cos(strafe) * 0.32;
-        my = math.sin(strafe) * 0.32;
+        mx = math.cos(strafe) * 0.45;
+        my = math.sin(strafe) * 0.45;
       }
 
       final aimErr = _normalizeAngle(desiredAngle - newAngle).abs();
-      final shouldFire = aimErr < 0.25 && _rng.nextDouble() < 0.52;
+      final shouldFire =
+          bot.aiReactionTimer <= 0 && aimErr < 0.22 && _rng.nextDouble() < 0.45;
 
+      // Stay standing and fighting boldly — NO automatic hiding!
       bot.lastInput = PlayerInput(
         moveX: mx,
         moveY: my,
         aimAngle: newAngle,
+        aimPitch: desiredPitch,
         firing: shouldFire,
         weapon: chosenWeapon,
-        stance: st,
+        stance: PlayerStance.standing,
       );
       return;
     }
 
-    // If low HP, seek nearest active medkit/armor pickup!
-    if (bot.hp < 55) {
-      for (final pk in _pickups) {
-        if (pk.active && (pk.type == 'medkit' || pk.type == 'armor')) {
-          bot.aiWaypointX = pk.x;
-          bot.aiWaypointY = pk.y;
-          break;
-        }
-      }
-    }
-
+    // Patrol open lanes, houses, and platforms naturally (standing!)
     final wdx = bot.aiWaypointX - bot.x;
     final wdy = bot.aiWaypointY - bot.y;
     final wDist = math.sqrt(wdx * wdx + wdy * wdy);
-    if (wDist < 54 || (bot.aiDecisionTimer < 0.05 && _rng.nextDouble() < 0.2)) {
+    if (wDist < 54 || (bot.aiDecisionTimer < 0.05 && _rng.nextDouble() < 0.22)) {
       _pickNewBotWaypoint(bot);
     }
 
     final moveAngle = math.atan2(wdy, wdx);
     final turnStep = _normalizeAngle(moveAngle - bot.angle);
-    final newAngle = bot.angle + turnStep.clamp(-2.8 * dt, 2.8 * dt);
+    final newAngle = bot.angle + turnStep.clamp(-2.5 * dt, 2.5 * dt);
 
     bot.lastInput = PlayerInput(
       moveX: math.cos(moveAngle) * 0.85,
       moveY: math.sin(moveAngle) * 0.85,
       aimAngle: newAngle,
+      aimPitch: 0,
       firing: false,
       weapon: WeaponType.assault,
-      stance: map.isInsideHidingSpot(bot.x, bot.y)
-          ? PlayerStance.crouching
-          : PlayerStance.standing,
+      stance: PlayerStance.standing,
     );
   }
 
   void _pickNewBotWaypoint(_SimPlayer bot) {
-    // 40% chance to patrol toward an active reward pickup, 60% random open landmark
-    if (_pickups.isNotEmpty && _rng.nextDouble() < 0.4) {
+    if (_pickups.isNotEmpty && _rng.nextDouble() < 0.35) {
       final active = _pickups.where((p) => p.active).toList();
       if (active.isNotEmpty) {
         final pick = active[_rng.nextInt(active.length)];
@@ -594,9 +638,9 @@ class GameSimulationEngine {
       }
     }
     for (var tries = 0; tries < 8; tries++) {
-      final wx = 120 + _rng.nextDouble() * (map.width - 240);
-      final wy = 120 + _rng.nextDouble() * (map.height - 240);
-      final resolved = map.resolvePlayerPosition(wx, wy, playerRadius + 6);
+      final wx = 150 + _rng.nextDouble() * (map.width - 300);
+      final wy = 150 + _rng.nextDouble() * (map.height - 300);
+      final resolved = map.resolvePlayerPosition(wx, wy, playerRadius + 6, playerZ: bot.z);
       if ((resolved.$1 - wx).abs() < 4 && (resolved.$2 - wy).abs() < 4) {
         bot.aiWaypointX = wx;
         bot.aiWaypointY = wy;
@@ -607,35 +651,76 @@ class GameSimulationEngine {
     bot.aiWaypointY = map.height * 0.5;
   }
 
-  /// Subtle mobile FPS horizontal aim-assist (~2.6 deg) when human player aims directly near a visible target.
-  double _applySmartAimAssist(_SimPlayer attacker, double rawAngle, double maxRange) {
-    if (attacker.isBot) return rawAngle;
-    double bestAngle = rawAngle;
-    double bestErr = 0.048; // ~2.75 degrees cone
+  /// Precision mobile FPS aim-assist (~4.8 deg) matching the red crosshair lock cone!
+  (double yaw, double pitch, _SimPlayer? lockedTarget) _resolvePrecisionAim(
+    _SimPlayer attacker,
+    double rawYaw,
+    double rawPitch,
+    double maxRange,
+  ) {
+    if (attacker.isBot) return (rawYaw, rawPitch, null);
+
+    final eyeZ = attacker.z + attacker.eyeHeight;
+    _SimPlayer? bestTarget;
+    double bestYaw = rawYaw;
+    double bestPitch = rawPitch;
+    double bestScore = 0.088; // ~5.0 deg horizontal cone matching screen-center crosshair lock
+
     for (final target in _players.values) {
       if (target.id == attacker.id || !target.alive || !target.connected) continue;
       final dx = target.x - attacker.x;
       final dy = target.y - attacker.y;
       final dist = math.sqrt(dx * dx + dy * dy);
       if (dist > maxRange || dist < 10) continue;
-      final toTarget = math.atan2(dy, dx);
-      final err = _normalizeAngle(toTarget - rawAngle).abs();
-      if (err < bestErr && map.hasLineOfSight(attacker.x, attacker.y, target.x, target.y)) {
-        bestErr = err;
-        bestAngle = toTarget;
+
+      final toYaw = math.atan2(dy, dx);
+      final yawErr = _normalizeAngle(toYaw - rawYaw).abs();
+      if (yawErr >= bestScore) continue;
+
+      final targetChestZ = target.z + target.bodyHeight * 0.62;
+      final toPitch = math.atan2(targetChestZ - eyeZ, dist);
+      final pitchErr = (toPitch - rawPitch).abs();
+      if (pitchErr > 0.24) continue; // Ensure player is roughly looking at the enemy's floor/elevation!
+
+      if (map.hasLineOfSight(
+        attacker.x,
+        attacker.y,
+        target.x,
+        target.y,
+        z1: eyeZ,
+        z2: targetChestZ,
+      )) {
+        bestScore = yawErr;
+        bestYaw = toYaw;
+        bestPitch = toPitch;
+        bestTarget = target;
       }
     }
-    return bestAngle;
+    return (bestYaw, bestPitch, bestTarget);
   }
 
   void _performAttack(_SimPlayer attacker) {
     final spec = WeaponSpec.of(attacker.weapon);
     final cdFactor = attacker.boostTimer > 0 ? 0.68 : 1.0;
     attacker.cooldown = spec.cooldownSec * cdFactor;
-    attacker.revealTimer = 0.85;
+    attacker.revealTimer = 0.9;
 
     if (spec.postShotSlowSec > 0) {
       attacker.postShotSlowTimer = spec.postShotSlowSec;
+    }
+
+    // Alert nearby bots within 380 units if a loud non-melee gunshot is fired
+    if (!spec.isMelee) {
+      for (final other in _players.values) {
+        if (!other.isBot || !other.alive || other.id == attacker.id) continue;
+        final dxA = other.x - attacker.x;
+        final dyA = other.y - attacker.y;
+        final d = math.sqrt(dxA * dxA + dyA * dyA);
+        if (d < 380) {
+          other.aiAlertTargetId = attacker.id;
+          other.aiAlertTimer = 3.5;
+        }
+      }
     }
 
     if (spec.isMelee) {
@@ -649,138 +734,120 @@ class GameSimulationEngine {
       ));
 
       for (final target in _players.values) {
-        if (target.id == attacker.id || !target.alive || !target.connected) {
-          continue;
-        }
+        if (target.id == attacker.id || !target.alive || !target.connected) continue;
         final dx = target.x - attacker.x;
         final dy = target.y - attacker.y;
         final dist = math.sqrt(dx * dx + dy * dy);
         if (dist > spec.range + bulletHitRadius) continue;
+        if ((target.z - attacker.z).abs() > 36) continue;
 
         final angleToTarget = math.atan2(dy, dx);
-        final diff = _normalizeAngle(angleToTarget - attacker.angle).abs();
-        if (diff > spec.meleeHalfAngleRad) continue;
-
-        if (!map.hasLineOfSight(attacker.x, attacker.y, target.x, target.y)) {
+        if (_normalizeAngle(angleToTarget - attacker.angle).abs() > spec.meleeHalfAngleRad) {
           continue;
         }
-
-        _applyDamage(attacker, target, spec.damage, target.x, target.y);
+        if (!map.hasLineOfSight(
+          attacker.x,
+          attacker.y,
+          target.x,
+          target.y,
+          z1: attacker.z + attacker.eyeHeight,
+          z2: target.z + target.bodyHeight * 0.6,
+        )) {
+          continue;
+        }
+        _applyDamage(attacker, target, spec.damage, target.x, target.y, isHeadshot: false);
       }
       return;
     }
 
-    final assistedAngle = _applySmartAimAssist(attacker, attacker.angle, spec.range);
+    // Instant Precision 3D Raycast Ballistics!
+    final (aimYaw, aimPitch, _) =
+        _resolvePrecisionAim(attacker, attacker.angle, attacker.pitch, spec.range);
+
     final muzzleDist = playerRadius + 6.0;
-    final startX = attacker.x + math.cos(assistedAngle) * muzzleDist;
-    final startY = attacker.y + math.sin(assistedAngle) * muzzleDist;
-    final muzzleZ = attacker.z + (attacker.stance == PlayerStance.prone ? 10 : (attacker.stance == PlayerStance.crouching ? 18 : 25));
+    final startX = attacker.x + math.cos(aimYaw) * muzzleDist;
+    final startY = attacker.y + math.sin(aimYaw) * muzzleDist;
+    final startZ = attacker.z + attacker.eyeHeight - 4.0;
 
     _pendingEvents.add(CombatEvent(
       type: 'shot',
       x: startX,
       y: startY,
-      angle: assistedAngle,
+      angle: aimYaw,
       actorName: attacker.name,
       weaponId: attacker.weapon.id,
     ));
 
-    if (map.firstBulletObstacleHit(attacker.x, attacker.y, startX, startY) != null) {
-      return;
-    }
-
-    // Crouch & Prone tighten spread by 45% for tactical precision!
-    final stanceSpreadMult = attacker.stance == PlayerStance.standing ? 1.0 : 0.55;
+    final stanceSpreadMult = attacker.stance == PlayerStance.standing ? 0.65 : 0.30;
     final count = spec.pellets;
 
     for (var i = 0; i < count; i++) {
       final offset = count > 1
-          ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.03
+          ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.025
           : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult;
-      final shotAngle = assistedAngle + offset;
+      final rayYaw = aimYaw + offset;
+      final maxEndX = startX + math.cos(rayYaw) * spec.range;
+      final maxEndY = startY + math.sin(rayYaw) * spec.range;
+      final maxEndZ = startZ + math.tan(aimPitch) * spec.range;
 
-      _projectiles.add(_SimProjectile(
-        id: _nextProjectileId++,
-        ownerId: attacker.id,
-        weapon: attacker.weapon,
-        x: startX,
-        y: startY,
-        z: muzzleZ,
-        vx: math.cos(shotAngle) * spec.projectileSpeed,
-        vy: math.sin(shotAngle) * spec.projectileSpeed,
-        damage: spec.damage,
-        remainingRange: spec.range,
-      ));
-    }
-  }
+      // 1. Check 3D obstacle hit along the ray
+      final wallT = map.firstBulletObstacleHit(
+        startX,
+        startY,
+        maxEndX,
+        maxEndY,
+        z1: startZ,
+        z2: maxEndZ,
+      );
 
-  void _updateProjectiles(double dt) {
-    final toRemove = <_SimProjectile>[];
-
-    for (final proj in _projectiles) {
-      proj.prevX = proj.x;
-      proj.prevY = proj.y;
-      final stepX = proj.vx * dt;
-      final stepY = proj.vy * dt;
-      final stepDist = math.sqrt(stepX * stepX + stepY * stepY);
-      final nextX = proj.x + stepX;
-      final nextY = proj.y + stepY;
-
-      final wallT = map.firstBulletObstacleHit(proj.prevX, proj.prevY, nextX, nextY);
-
-      _SimPlayer? hitPlayer;
-      double bestPlayerT = wallT ?? 1.01;
+      // 2. Check closest alive enemy hit along the 3D ray before wallT
+      _SimPlayer? hitTarget;
+      double bestT = wallT ?? 1.01;
+      bool isHeadshot = false;
 
       for (final target in _players.values) {
-        if (target.id == proj.ownerId || !target.alive || !target.connected) {
-          continue;
-        }
+        if (target.id == attacker.id || !target.alive || !target.connected) continue;
         final t = _segmentCircleHitT(
-          proj.prevX,
-          proj.prevY,
-          nextX,
-          nextY,
+          startX,
+          startY,
+          maxEndX,
+          maxEndY,
           target.x,
           target.y,
           bulletHitRadius,
         );
-        if (t != null && t < bestPlayerT) {
-          bestPlayerT = t;
-          hitPlayer = target;
+        if (t == null || t >= bestT) continue;
+
+        final rayZAtTarget = startZ + (maxEndZ - startZ) * t;
+        final targetBottom = target.z - 8.0;
+        final targetTop = target.z + target.bodyHeight + 10.0;
+        if (rayZAtTarget >= targetBottom && rayZAtTarget <= targetTop) {
+          bestT = t;
+          hitTarget = target;
+          isHeadshot = rayZAtTarget >= target.z + target.bodyHeight * 0.72;
         }
       }
 
-      if (hitPlayer != null) {
-        final hitX = proj.prevX + stepX * bestPlayerT;
-        final hitY = proj.prevY + stepY * bestPlayerT;
-        final attacker = _players[proj.ownerId];
-        if (attacker != null) {
-          _applyDamage(attacker, hitPlayer, proj.damage, hitX, hitY);
-        }
-        toRemove.add(proj);
-        continue;
-      }
+      final finalT = hitTarget != null ? bestT : (wallT ?? 1.0);
+      final endX = startX + (maxEndX - startX) * finalT;
+      final endY = startY + (maxEndY - startY) * finalT;
+      final endZ = startZ + (maxEndZ - startZ) * finalT;
 
-      if (wallT != null) {
-        toRemove.add(proj);
-        continue;
-      }
+      _tracers.add(_VisualTracer(
+        id: _nextTracerId++,
+        ownerId: attacker.id,
+        weapon: attacker.weapon,
+        startX: startX,
+        startY: startY,
+        endX: endX,
+        endY: endY,
+        z: (startZ + endZ) * 0.5,
+      ));
 
-      proj.x = nextX;
-      proj.y = nextY;
-      proj.z = map.surfaceHeight(proj.x, proj.y) + 23;
-      proj.remainingRange -= stepDist;
-      if (proj.remainingRange <= 0 ||
-          proj.x < 0 ||
-          proj.x > map.width ||
-          proj.y < 0 ||
-          proj.y > map.height) {
-        toRemove.add(proj);
+      if (hitTarget != null) {
+        final finalDmg = isHeadshot ? spec.damage * 1.45 : spec.damage;
+        _applyDamage(attacker, hitTarget, finalDmg, endX, endY, isHeadshot: isHeadshot);
       }
-    }
-
-    for (final r in toRemove) {
-      _projectiles.remove(r);
     }
   }
 
@@ -789,11 +856,17 @@ class GameSimulationEngine {
     _SimPlayer target,
     double damage,
     double hitX,
-    double hitY,
-  ) {
+    double hitY, {
+    required bool isHeadshot,
+  }) {
     if (!target.alive) return;
 
-    // Armor absorbs 65% of damage first!
+    // Taking damage alerts a bot to the shooter immediately!
+    if (target.isBot) {
+      target.aiAlertTargetId = attacker.id;
+      target.aiAlertTimer = 5.0;
+    }
+
     double remainingDmg = damage;
     if (target.armor > 0) {
       final absorbed = math.min(target.armor, damage * 0.65);
@@ -810,6 +883,7 @@ class GameSimulationEngine {
       y: hitY,
       actorName: attacker.name,
       targetName: target.name,
+      weaponId: isHeadshot ? 'headshot' : attacker.weapon.id,
     ));
 
     if (target.hp <= 0) {
@@ -819,7 +893,7 @@ class GameSimulationEngine {
 
       attacker.kills += 1;
       attacker.streak += 1;
-      final killPoints = 150 + (attacker.streak - 1) * 30;
+      final killPoints = 150 + (isHeadshot ? 50 : 0) + (attacker.streak - 1) * 30;
       attacker.score += killPoints;
 
       _pendingEvents.add(CombatEvent(
@@ -850,7 +924,6 @@ class GameSimulationEngine {
       return;
     }
 
-    // In Endless mode, players respawn indefinitely until the user chooses to End Match!
     if (mode == MatchMode.endless) return;
 
     final alivePlayers = connectedPlayers.where((p) => p.alive).toList();
@@ -893,7 +966,7 @@ class GameSimulationEngine {
       elapsedTimeSec: _elapsedTimeSec,
       paused: _paused,
       players: _players.values.map((p) => p.toSnapshot()).toList(),
-      projectiles: _projectiles.map((p) => p.toSnapshot()).toList(),
+      projectiles: _tracers.map((t) => t.toSnapshot()).toList(),
       pickups: _pickups.where((pk) => pk.active).map((pk) => pk.toSnapshot()).toList(),
       events: events,
       result: _result,

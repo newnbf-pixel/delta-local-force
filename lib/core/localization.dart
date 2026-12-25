@@ -218,6 +218,10 @@ class AppStrings {
   String get resumeBtn => t('متابعة اللعب', 'Resume Play');
   String get openMapBtn => t('الخريطة وخطة اللعب', 'Tactical Map & Plan');
   String get finishAndScoreBtn => t('إنهاء الجولة وعرض النتيجة', 'End Match & Scoreboard');
+  String get saveNameBtn => t('حفظ', 'Save');
+  String get nameSavedMsg => t('تم حفظ اسم اللاعب بنجاح', 'Player name saved');
+  String get editPlayerNameBtn => t('تعديل اسم اللاعب', 'Edit Player Name');
+  String get aimSensitivityLabel => t('حساسية التصويب', 'Aim Sensitivity');
 
   // Result
   String get roundOver => t('انتهت الجولة!', 'Match Summary');
@@ -237,9 +241,9 @@ class AppStrings {
   String mapName(String mapId) {
     switch (mapId) {
       case 'desert_outpost':
-        return t('وادي الصحراء والقرية العسكرية', 'Desert Valley & Military Village');
+        return t('ميدان نواف فراج العنزي (الوادي والقرية)', 'Nawaf Farraj Al-Enazi Arena (Desert)');
       case 'old_depot':
-        return t('الميناء الصناعي والخنادق', 'Industrial Port & Trenches');
+        return t('الميناء الصناعي والمباني المزدوجة', 'Industrial Port & 2-Story HQ');
       default:
         return mapId;
     }
@@ -249,13 +253,13 @@ class AppStrings {
     switch (mapId) {
       case 'desert_outpost':
         return t(
-          'بيئة مفتوحة واسعة: بيوت ومنشآت، 3 منصات مرتفعة بممرات صعود، خنادق، وجوائز منتشرة.',
-          'Expansive open valley: houses, 3 elevated sniper platforms with ramps, trenches & rewards.',
+          'مبانٍ قابلة للدخول من دورين بسلالم صعود ومقاومة من الأسطح، لافتة ميدان نواف فراج العنزي، خنادق وجوائز.',
+          'Enterable 2-story buildings with stairs & rooftop defense, Nawaf Al-Enazi HQ signboard, trenches & rewards.',
         );
       case 'old_depot':
         return t(
-          'مستودعات ضخمة، جسر مراقبة علوي بممرين، حاويات شحن، خنادق حماية، ونقاط إمداد.',
-          'Large warehouses, elevated skybridge catwalk, cargo lanes, trenches & supply drops.',
+          'مبنى قيادة من دورين قابل للدخول بسلالم جانبية، مستودعات، حاويات شحن، وخنادق حماية.',
+          'Enterable 2-story HQ & barracks with stairs, warehouses, cargo lanes & trenches.',
         );
       default:
         return '';

@@ -15,26 +15,40 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  group('Expanded 2400x1800 Map Geometry, Platforms, Trenches & Multi-IP QR', () {
-    test('houses block LOS/bullets, trenches dip below terrain, platforms rise above terrain, bushes hide', () {
+  group('Expanded 2400x1800 Enterable 2-Story Buildings, Signboard & Multi-IP QR', () {
+    test('HQ building is enterable on ground floor, climbable to 2nd floor, has Arabic signboard, trenches dip, bushes hide', () {
       const map = GameMap.desertOutpost;
       expect(map.width, 2400);
       expect(map.height, 1800);
 
-      // Northwest house at (340..530, 260..410) blocks horizontal ray
-      expect(map.hasLineOfSight(280, 330, 580, 330), isFalse);
-      expect(map.firstBulletObstacleHit(280, 330, 580, 330), isNotNull);
+      // Signboard «ميدان نواف فراج العنزي» mounted on HQ
+      final signboards = map.obstacles.where((o) => o.type == ObstacleType.signboard).toList();
+      expect(signboards.isNotEmpty, isTrue);
+      expect(signboards.first.label, 'ميدان نواف فراج العنزي');
 
-      // Central elevated platform at (1090..1310, 790..1010) raises surfaceHeight by +28
+      // HQ West exterior wall (x: 1020..1038) blocks ground-floor horizontal LOS, but NOT 2nd-floor LOS above it
+      final baseWall = map.terrainHeight(1025, 900);
+      expect(map.hasLineOfSight(960, 900, 1100, 900, z1: baseWall + 26, z2: baseWall + 26), isFalse);
+      expect(map.hasLineOfSight(960, 900, 1100, 900, z1: baseWall + 82, z2: baseWall + 82), isTrue);
+      expect(map.firstBulletObstacleHit(960, 900, 1100, 900, z1: baseWall + 24, z2: baseWall + 24), isNotNull);
+
+      // Multi-story central HQ at (1200, 900):
+      // Walking inside ground floor keeps player at ground elevation; standing on 2nd floor keeps +56!
       final baseCenter = map.terrainHeight(1200, 900);
-      expect(map.surfaceHeight(1200, 900), closeTo(baseCenter + 28, 0.01));
+      expect(map.surfaceHeight(1200, 900, currentZ: baseCenter), closeTo(baseCenter, 0.01));
+      expect(map.surfaceHeight(1200, 900, currentZ: baseCenter + 56), closeTo(baseCenter + 56, 0.01));
+      // Stepping off top of West staircase ramp (x=1018) onto 2nd floor is unobstructed
+      final topRampZ = map.surfaceHeight(1018, 900, currentZ: baseCenter + 52);
+      expect(topRampZ, greaterThan(baseCenter + 52));
+      final (rx, _) = map.resolvePlayerPosition(1030, 900, 15, playerZ: topRampZ);
+      expect(rx, closeTo(1030, 0.1));
 
       // North trench at (860..1540, 425..499) lowers surfaceHeight by -16
       final baseTrench = map.terrainHeight(1200, 460);
       expect(map.surfaceHeight(1200, 460), closeTo(baseTrench - 16, 0.01));
 
-      // Oasis bush at (420..520, 460..544) is a hiding spot
-      expect(map.isInsideHidingSpot(460, 500), isTrue);
+      // Oasis bush at (420..520, 630..714) is a hiding spot
+      expect(map.isInsideHidingSpot(460, 670), isTrue);
     });
 
     test('multi-IP QR invite payload round-trips all candidate IPs cleanly', () {
@@ -51,8 +65,8 @@ void main() {
     });
   });
 
-  group('Simulation: Endless Mode, Stances, 6 Weapons, Pickups, Scoring & Pause', () {
-    test('endless mode never expires on time, awards score on pickups/kills, respawns, and finishes manually', () {
+  group('Simulation: Endless Mode, Precision Hitscan, Realistic AI, Rename & Pause', () {
+    test('endless mode never expires, hitscan scores instant hits, renamePlayer works, and finishes manually', () {
       const openMap = GameMap(
         id: 'test_open',
         width: 800,
@@ -80,15 +94,19 @@ void main() {
         LobbyPlayer(id: 'p2', name: 'Bravo', isHost: false, ready: true, connected: true, colorIndex: 1),
       ]);
 
+      // Live player rename works cleanly
+      sim.renamePlayer('p1', 'نواف');
+
       // Advance past countdown
       for (var i = 0; i < 65; i++) {
         sim.step(0.05);
       }
       expect(sim.phase, GamePhase.playing);
 
-      // P1 automatically collected nearby gold reward (+100 points!)
+      // P1 automatically collected nearby gold reward (+100 points!) and displays updated name
       final snapAfterPickup = sim.step(0.05);
       final p1AfterPickup = snapAfterPickup.players.firstWhere((p) => p.id == 'p1');
+      expect(p1AfterPickup.name, 'نواف');
       expect(p1AfterPickup.score, 100);
 
       // Test Pause freezes simulation elapsed time
@@ -98,10 +116,10 @@ void main() {
       expect(duringPause, beforePause);
       sim.setPaused(false);
 
-      // P1 uses Sniper (78 dmg) to eliminate P2 -> earns +150 kill points (total 250) and match stays endless!
+      // P1 uses Sniper instant precision hitscan to eliminate P2 -> earns +150 kill points (total 250)
       sim.applyInput(
         'p1',
-        const PlayerInput(aimAngle: 0, firing: true, weapon: WeaponType.sniper, stance: PlayerStance.prone),
+        const PlayerInput(aimAngle: 0, firing: true, weapon: WeaponType.sniper, stance: PlayerStance.standing),
       );
       WorldSnapshot? snap;
       for (var i = 0; i < 80; i++) {
@@ -135,7 +153,7 @@ void main() {
       expect(sim.result?.reason, 'all_disconnected');
     });
 
-    test('AI bots patrol and move autonomously in Solo vs Computer mode', () {
+    test('AI bots patrol standing boldly without auto-crouching/hiding', () {
       final sim = GameSimulationEngine(map: GameMap.desertOutpost, mode: MatchMode.endless);
       sim.startMatch(const [
         LobbyPlayer(id: 'p1', name: 'Player', isHost: true, ready: true, connected: true, colorIndex: 0),
@@ -150,6 +168,7 @@ void main() {
       final afterBot = latest!.players.firstWhere((p) => p.id == 'bot_1');
       final dist = math.sqrt(math.pow(afterBot.x - startBot.x, 2) + math.pow(afterBot.y - startBot.y, 2));
       expect(dist, greaterThan(20));
+      expect(afterBot.stance, PlayerStance.standing);
     });
   });
 

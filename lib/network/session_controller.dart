@@ -197,6 +197,15 @@ class SessionController extends ChangeNotifier {
     _safeNotify();
   }
 
+  void renameLocalPlayer(String newName) {
+    final cleaned = newName.trim();
+    if (cleaned.isEmpty || _localPlayerId == null) return;
+    if (_isHost) {
+      _hostServer?.renamePlayer(_localPlayerId!, cleaned);
+    }
+    _safeNotify();
+  }
+
   void finishMatchNow() {
     if (!_isHost) return;
     _hostServer?.finishMatchNow();

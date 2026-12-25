@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Delta Local Force 3D</title>
+  <title>Delta NAWAF 3D</title>
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     html, body {
@@ -47,7 +47,7 @@
       background: #ff3b3b; box-shadow: 0 0 7px #ff3b3b;
     }
 
-    /* Hitmarker Red X */
+    /* Hitmarker Red X (Gold on Headshot!) */
     #hitmarker {
       position: fixed; top: 50%; left: 50%;
       width: 32px; height: 32px; transform: translate(-50%, -50%) rotate(45deg);
@@ -56,6 +56,10 @@
     #hitmarker::before, #hitmarker::after {
       content: ''; position: absolute; background: #ff3b3b;
       box-shadow: 0 0 6px #ff3b3b;
+    }
+    #hitmarker.headshot::before, #hitmarker.headshot::after {
+      background: #ffd54f;
+      box-shadow: 0 0 10px #ffd54f;
     }
     #hitmarker::before { top: 14px; left: 0; width: 32px; height: 3px; }
     #hitmarker::after { left: 14px; top: 0; height: 32px; width: 3px; }
@@ -116,6 +120,28 @@
       display: none; color: #ffd54f; font-family: monospace; font-size: 11.5px; font-weight: 900;
     }
 
+    /* Military Walkie-Talkie Radio Comms Strip */
+    #radio-hud {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 8px;
+      padding: 4px 14px; border-radius: 14px;
+      background: rgba(12, 24, 16, 0.84);
+      border: 1px solid rgba(105, 240, 174, 0.65);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+      pointer-events: none;
+      opacity: 0; transition: opacity 0.25s ease;
+      direction: rtl; max-width: 72vw;
+    }
+    #radio-hud.active { opacity: 1; }
+    #radio-led {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #69f0ae; box-shadow: 0 0 8px #69f0ae; flex-shrink: 0;
+    }
+    #radio-text {
+      color: #d9ffe8; font-size: 11.5px; font-weight: 700;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
     /* Corner Tactical Radar */
     #radar {
       position: fixed; top: 62px; right: 12px;
@@ -150,6 +176,10 @@
   <div id="compass-box">
     <span id="compass-text">N  000°</span>
     <span id="waypoint-dist"></span>
+  </div>
+  <div id="radio-hud">
+    <span id="radio-led"></span>
+    <span id="radio-text"></span>
   </div>
   <canvas id="radar" width="120" height="86"></canvas>
 

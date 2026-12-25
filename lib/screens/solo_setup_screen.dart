@@ -24,15 +24,34 @@ class SoloSetupScreen extends StatefulWidget {
 }
 
 class _SoloSetupScreenState extends State<SoloSetupScreen> {
+  late final TextEditingController _nameController;
   String _selectedMapId = GameMap.desertOutpost.id;
   int _botCount = 4;
   MatchMode _mode = MatchMode.endless;
   bool _starting = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.settings.playerName);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
   Future<void> _startSolo(AppStrings s) async {
+    final cleanedName = _nameController.text.trim();
+    final effectiveName = cleanedName.isEmpty
+        ? (widget.settings.playerName.isEmpty ? 'نواف' : widget.settings.playerName)
+        : cleanedName;
+    await widget.settings.setPlayerName(effectiveName);
+
     setState(() => _starting = true);
     await widget.session.startSoloVsComputer(
-      playerName: widget.settings.playerName,
+      playerName: effectiveName,
       mapId: _selectedMapId,
       botCount: _botCount,
       mode: _mode,
@@ -64,6 +83,19 @@ class _SoloSetupScreenState extends State<SoloSetupScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Text(s.playerName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _nameController,
+                    maxLength: 18,
+                    decoration: InputDecoration(
+                      hintText: s.playerNameHint,
+                      prefixIcon: const Icon(Icons.edit, color: DeltaTheme.sandAccent),
+                      counterText: '',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
                   Text(s.selectMap, style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 10),
                   for (final map in GameMap.allMaps) ...[

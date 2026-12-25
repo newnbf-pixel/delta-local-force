@@ -309,6 +309,7 @@ class DeltaFlameGame extends FlameGame {
       case ObstacleType.trench:
       case ObstacleType.platform:
       case ObstacleType.ramp:
+      case ObstacleType.signboard:
         break;
     }
   }

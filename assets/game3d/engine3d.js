@@ -75,35 +75,47 @@
       const nx = (x - w * 0.5) / (w * 0.5);
       const ny = (y - h * 0.5) / (h * 0.5);
       const edge = Math.max(0.0, (nx * nx + ny * ny) - 0.58);
-      return edge * 24.0 + Math.sin(x * 0.0045) * Math.cos(y * 0.005) * 4.5;
+      return edge * 22.0 + Math.sin(x * 0.0045) * Math.cos(y * 0.005) * 4.0;
     }
-    const h1 = Math.sin(x * 0.0042) * Math.cos(y * 0.0048) * 18.0;
-    const h2 = Math.sin((x + y) * 0.0028) * 10.0;
-    const h3 = Math.cos(x * 0.011 - y * 0.009) * 3.5;
-    const dx = (x - w * 0.5) / 520.0;
-    const dy = (y - h * 0.5) / 400.0;
-    const centerFlat = Math.max(0.18, Math.min(1.0, dx * dx + dy * dy));
+    const h1 = Math.sin(x * 0.0042) * Math.cos(y * 0.0048) * 16.0;
+    const h2 = Math.sin((x + y) * 0.0028) * 9.0;
+    const h3 = Math.cos(x * 0.011 - y * 0.009) * 3.0;
+    const dx = (x - w * 0.5) / 620.0;
+    const dy = (y - h * 0.5) / 480.0;
+    const centerFlat = Math.max(0.08, Math.min(1.0, dx * dx + dy * dy));
     return (h1 + h2 + h3) * centerFlat;
   }
 
-  function surfaceHeight(x, y) {
+  function surfaceHeight(x, y, currentZ) {
     const base = terrainHeight(x, y);
     if (!mapData) return base;
+    let floorHeight = null;
     for (let i = 0; i < mapData.obstacles.length; i++) {
       const o = mapData.obstacles[i];
       if (x < o.x || x > o.x + o.w || y < o.y || y > o.y + o.h) continue;
-      if (o.t === 'platform') return base + o.h3d;
+      const bz = o.bz || 0;
       if (o.t === 'ramp') {
         let f = 0.5;
         if (o.rd === 'posX') f = (x - o.x) / o.w;
         else if (o.rd === 'negX') f = 1 - (x - o.x) / o.w;
         else if (o.rd === 'posY') f = (y - o.y) / o.h;
         else if (o.rd === 'negY') f = 1 - (y - o.y) / o.h;
-        return base + o.h3d * Math.max(0, Math.min(1, f));
+        const rampZ = base + bz + o.h3d * Math.max(0, Math.min(1, f));
+        if (currentZ == null || Math.abs(rampZ - currentZ) <= 28.0) {
+          return rampZ;
+        }
+      } else if (o.t === 'platform') {
+        const platZ = base + bz + o.h3d;
+        if (currentZ == null || currentZ >= platZ - 20.0) {
+          floorHeight = Math.max(floorHeight == null ? base : floorHeight, platZ);
+        }
+      } else if (o.t === 'trench') {
+        if (currentZ == null || currentZ <= base + 14.0) {
+          return base - Math.abs(o.h3d);
+        }
       }
-      if (o.t === 'trench') return base - Math.abs(o.h3d);
     }
-    return base;
+    return floorHeight != null ? floorHeight : base;
   }
 
   function hash2(x, y) {
@@ -581,12 +593,86 @@
     const bushDark = new THREE.MeshStandardMaterial({ color: isDepot ? 0x244622 : 0x355b28, roughness: 0.9, transparent: true, opacity: 0.92 });
     const bushLight = new THREE.MeshStandardMaterial({ color: isDepot ? 0x3a6734 : 0x527d3a, roughness: 0.88, transparent: true, opacity: 0.9 });
 
+    function makeSignboardMaterials(labelText) {
+      const c = document.createElement('canvas');
+      c.width = 1280;
+      c.height = 180;
+      const g = c.getContext('2d');
+
+      // Deep military emerald/slate background gradient
+      const bg = g.createLinearGradient(0, 0, 0, c.height);
+      bg.addColorStop(0, '#0f2318');
+      bg.addColorStop(0.5, '#173424');
+      bg.addColorStop(1, '#0c1c13');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, c.width, c.height);
+
+      // Subtle tactical diagonal stripe texture
+      g.strokeStyle = 'rgba(255,215,100,0.05)';
+      g.lineWidth = 5;
+      for (let x = -180; x < c.width + 180; x += 44) {
+        g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 180, c.height); g.stroke();
+      }
+
+      // Metallic gold double military plaque border
+      g.strokeStyle = '#e6b84c';
+      g.lineWidth = 8;
+      g.strokeRect(10, 10, c.width - 20, c.height - 20);
+      g.strokeStyle = 'rgba(255, 228, 130, 0.55)';
+      g.lineWidth = 2.5;
+      g.strokeRect(22, 22, c.width - 44, c.height - 44);
+
+      // Corner mounting rivets & tactical stars
+      g.fillStyle = '#e6b84c';
+      for (const [rx, ry] of [[38, 38], [c.width - 38, 38], [38, c.height - 38], [c.width - 38, c.height - 38]]) {
+        g.beginPath(); g.arc(rx, ry, 6, 0, Math.PI * 2); g.fill();
+      }
+      g.font = 'bold 34px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('★', 84, c.height / 2);
+      g.fillText('★', c.width - 84, c.height / 2);
+
+      // Ultra-crisp unstretched RTL Arabic title text
+      g.direction = 'rtl';
+      g.font = '900 72px "Noto Sans Arabic", "Droid Arabic Kufi", "Tahoma", "Arial", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.shadowColor = 'rgba(0, 0, 0, 0.92)';
+      g.shadowBlur = 10;
+      g.shadowOffsetX = 0;
+      g.shadowOffsetY = 3;
+      const textGrad = g.createLinearGradient(0, 38, 0, 146);
+      textGrad.addColorStop(0, '#fff9e0');
+      textGrad.addColorStop(0.55, '#ffe082');
+      textGrad.addColorStop(1, '#e6b84c');
+      g.fillStyle = textGrad;
+      g.fillText(labelText, c.width / 2, c.height / 2 + 2, c.width - 220);
+
+      const signTex = new THREE.CanvasTexture(c);
+      signTex.anisotropy = 8;
+      signTex.needsUpdate = true;
+
+      const faceMat = new THREE.MeshStandardMaterial({
+        map: signTex,
+        emissiveMap: signTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+        metalness: 0.25,
+      });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x262d28, metalness: 0.72, roughness: 0.38 });
+      // BoxGeometry faces: +X, -X, +Y, -Y, +Z (front), -Z (back)
+      return [frameMat, frameMat, frameMat, frameMat, faceMat, faceMat];
+    }
+
     // Build every obstacle with rich 3D architectural craftsmanship
     for (let idx = 0; idx < map.obstacles.length; idx++) {
       const obs = map.obstacles[idx];
       const ox = obs.x + obs.w * 0.5;
       const oz = obs.y + obs.h * 0.5;
       const gy = terrainHeight(ox, oz);
+      const bz = obs.bz || 0;
       const h3d = obs.h3d || 42;
 
       if (obs.t === 'house') {
@@ -596,19 +682,16 @@
         body.castShadow = true; body.receiveShadow = true;
         bGroup.add(body);
 
-        // Roof slab + parapet walls
         const roof = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 6, 6, obs.h + 6), roofMat);
         roof.position.y = h3d + 3;
         roof.castShadow = true; roof.receiveShadow = true;
         bGroup.add(roof);
 
-        // Rooftop parapet trim
         const pH = 12;
         const pFront = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 6, pH, 5), roofMat);
         pFront.position.set(0, h3d + 9, obs.h * 0.5); bGroup.add(pFront);
         const pBack = pFront.clone(); pBack.position.z = -obs.h * 0.5; bGroup.add(pBack);
 
-        // Rooftop AC unit & military radio mast!
         const ac = new THREE.Mesh(new THREE.BoxGeometry(26, 16, 22), steelMat);
         ac.position.set(obs.w * 0.22, h3d + 14, -obs.h * 0.18); bGroup.add(ac);
         const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 58, 6), steelMat);
@@ -616,48 +699,122 @@
 
         bGroup.position.set(ox, gy, oz);
         scene.add(bGroup);
-      } else if (obs.t === 'wall') {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h3d + 18, obs.h), wallMat);
-        mesh.position.set(ox, gy + (h3d - 18) * 0.5, oz);
-        mesh.castShadow = true; mesh.receiveShadow = true;
-        scene.add(mesh);
+      } else if (obs.t === 'signboard') {
+        // Prominent elevated Arabic signboard arch mounted cleanly above 2nd-floor firing line!
+        const signMats = makeSignboardMaterials(obs.lb || 'ميدان نواف فراج العنزي');
+        const board = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h3d, Math.max(8, obs.h)), signMats);
+        board.position.set(ox, gy + bz + h3d * 0.5, oz);
+        board.castShadow = true;
+        scene.add(board);
 
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 4, 5, obs.h + 4), roofMat);
-        cap.position.set(ox, gy + h3d + 2, oz);
-        cap.castShadow = true;
-        scene.add(cap);
+        // Twin sturdy steel roof pylons at outer edges so 2nd-floor center view stays 100% open
+        const roofBase = 54;
+        const strutH = Math.max(20, bz - roofBase + 4);
+        for (const sxOff of [-obs.w * 0.45, obs.w * 0.45]) {
+          const strut = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, strutH, 8), steelMat);
+          strut.position.set(ox + sxOff, gy + roofBase + strutH * 0.5, oz);
+          scene.add(strut);
+        }
+      } else if (obs.t === 'wall') {
+        if (bz > 2) {
+          // Upper-floor waist-high tactical cover parapet (leaves ground floor completely open!)
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h3d, obs.h), wallMat);
+          mesh.position.set(ox, gy + bz + h3d * 0.5, oz);
+          mesh.castShadow = true; mesh.receiveShadow = true;
+          scene.add(mesh);
+
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 3, 3.5, obs.h + 3), roofMat);
+          cap.position.set(ox, gy + bz + h3d + 1.5, oz);
+          scene.add(cap);
+        } else {
+          // Ground-floor building wall or tactical barrier
+          const sink = 14;
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h3d + sink, obs.h), wallMat);
+          mesh.position.set(ox, gy + (h3d - sink) * 0.5, oz);
+          mesh.castShadow = true; mesh.receiveShadow = true;
+          scene.add(mesh);
+
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 3, 4, obs.h + 3), roofMat);
+          cap.position.set(ox, gy + h3d + 1.5, oz);
+          cap.castShadow = true;
+          scene.add(cap);
+        }
       } else if (obs.t === 'platform') {
-        // Elevated walkable platform deck + support pillars + corner sandbags
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(obs.w, 8, obs.h), platMat);
-        deck.position.set(ox, gy + h3d - 4, oz);
+        // Walkable 2nd-floor building deck / roof with interior concrete floor slab!
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 4, 7, obs.h + 4), platMat);
+        deck.position.set(ox, gy + bz + h3d - 3.5, oz);
         deck.castShadow = true; deck.receiveShadow = true;
         scene.add(deck);
 
+        // Clean interior ground-floor concrete floor tile inside enterable buildings
+        const groundSlab = new THREE.Mesh(new THREE.BoxGeometry(obs.w - 14, 2.5, obs.h - 14), roofMat);
+        groundSlab.position.set(ox, gy + 0.8, oz);
+        groundSlab.receiveShadow = true;
+        scene.add(groundSlab);
+
+        // Reinforced corner columns supporting the 2nd-floor deck
         const pCorners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
         for (const [cxS, czS] of pCorners) {
-          const pil = new THREE.Mesh(new THREE.BoxGeometry(14, h3d + 14, 14), steelMat);
-          pil.position.set(ox + cxS * (obs.w * 0.5 - 10), gy + (h3d - 14) * 0.5, oz + czS * (obs.h * 0.5 - 10));
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(12, h3d + 12, 12), steelMat);
+          pil.position.set(ox + cxS * (obs.w * 0.5 - 9), gy + (h3d - 12) * 0.5, oz + czS * (obs.h * 0.5 - 9));
           pil.castShadow = true;
           scene.add(pil);
         }
-        // Tactical low sandbag cover blocks at platform corners
-        const sb = new THREE.Mesh(new THREE.BoxGeometry(34, 12, 12), sandbagMat);
-        sb.position.set(ox - obs.w * 0.28, gy + h3d + 6, oz - obs.h * 0.44); scene.add(sb);
-        const sb2 = sb.clone(); sb2.position.set(ox + obs.w * 0.28, gy + h3d + 6, oz + obs.h * 0.44); scene.add(sb2);
+
+        // If this is the central HQ building, add military rooftop comms tower & tactical AC unit
+        if (obs.lb) {
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.6, 72, 8), steelMat);
+          mast.position.set(ox - obs.w * 0.36, gy + h3d + 36, oz - obs.h * 0.32);
+          scene.add(mast);
+          const dish = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), roofMat);
+          dish.position.set(ox - obs.w * 0.36 + 5, gy + h3d + 54, oz - obs.h * 0.32);
+          dish.rotation.z = -0.8;
+          scene.add(dish);
+        } else {
+          // Tactical low sandbag cover blocks on elevated platforms
+          const sb = new THREE.Mesh(new THREE.BoxGeometry(30, 11, 10), sandbagMat);
+          sb.position.set(ox - obs.w * 0.25, gy + h3d + 5.5, oz - obs.h * 0.42); scene.add(sb);
+          const sb2 = sb.clone(); sb2.position.set(ox + obs.w * 0.25, gy + h3d + 5.5, oz + obs.h * 0.42); scene.add(sb2);
+        }
       } else if (obs.t === 'ramp') {
-        // Sloped walkable 3D ramp connecting ground up to platform!
-        const horiz = (obs.rd === 'posX' || obs.rd === 'negX') ? obs.w : obs.h;
-        const widthR = (obs.rd === 'posX' || obs.rd === 'negX') ? obs.h : obs.w;
+        // Realistic stepped 3D concrete staircase with dual steel handrails!
+        const steps = 12;
+        const isX = obs.rd === 'posX' || obs.rd === 'negX';
+        const horiz = isX ? obs.w : obs.h;
+        const widthR = isX ? obs.h : obs.w;
+        const stepRun = horiz / steps;
+        const stepRise = h3d / steps;
+
+        for (let s = 0; s < steps; s++) {
+          const frac = (s + 0.5) / steps;
+          const stepH = (s + 1) * stepRise;
+          const t = (obs.rd === 'posX' || obs.rd === 'posY') ? frac : (1 - frac);
+          const sx = isX ? (obs.x + t * obs.w) : ox;
+          const sz = isX ? oz : (obs.y + t * obs.h);
+          const stepGeo = isX
+            ? new THREE.BoxGeometry(stepRun + 1.5, stepRise + 4, widthR - 4)
+            : new THREE.BoxGeometry(widthR - 4, stepRise + 4, stepRun + 1.5);
+          const stepMesh = new THREE.Mesh(stepGeo, platMat);
+          stepMesh.position.set(sx, gy + bz + stepH - stepRise * 0.5 - 1.5, sz);
+          stepMesh.castShadow = true;
+          stepMesh.receiveShadow = true;
+          scene.add(stepMesh);
+        }
+
+        // Sleek sloped steel handrails on both sides of the staircase
         const len = Math.hypot(horiz, h3d);
         const slopeAngle = Math.atan2(h3d, horiz);
-        const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(len, 7, widthR), platMat);
-        rampMesh.position.set(ox, gy + h3d * 0.5 - 3, oz);
-        if (obs.rd === 'posX') rampMesh.rotation.z = slopeAngle;
-        else if (obs.rd === 'negX') rampMesh.rotation.z = -slopeAngle;
-        else if (obs.rd === 'posY') { rampMesh.rotation.y = -Math.PI / 2; rampMesh.rotation.z = slopeAngle; }
-        else if (obs.rd === 'negY') { rampMesh.rotation.y = Math.PI / 2; rampMesh.rotation.z = slopeAngle; }
-        rampMesh.castShadow = true; rampMesh.receiveShadow = true;
-        scene.add(rampMesh);
+        for (const side of [-1, 1]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 2.4, 2.4), steelMat);
+          const rx = isX ? ox : ox + side * (widthR * 0.5 - 3);
+          const rz = isX ? oz + side * (widthR * 0.5 - 3) : oz;
+          rail.position.set(rx, gy + bz + h3d * 0.5 + 15, rz);
+          if (obs.rd === 'posX') rail.rotation.z = slopeAngle;
+          else if (obs.rd === 'negX') rail.rotation.z = -slopeAngle;
+          else if (obs.rd === 'posY') { rail.rotation.y = -Math.PI / 2; rail.rotation.z = slopeAngle; }
+          else if (obs.rd === 'negY') { rail.rotation.y = Math.PI / 2; rail.rotation.z = slopeAngle; }
+          scene.add(rail);
+        }
       } else if (obs.t === 'trench') {
         // Trench floor planks & protective low sandbag lips along the trench edges
         const floor = new THREE.Mesh(new THREE.BoxGeometry(obs.w - 4, 3, obs.h - 4), trenchMat);
@@ -770,154 +927,293 @@
     return g;
   }
 
-  // Create Upgraded Heroic 3D Spec-Ops Soldier Character!
+  // Create Realistic Smooth Anatomical 3D Spec-Ops Operator (Zero Minecraft Blocks!)
   function createSoldierMesh(colorIndex, name) {
     const group = new THREE.Group();
     const squadHex = SQUAD_COLORS[colorIndex % SQUAD_COLORS.length];
 
-    const camoMat = new THREE.MeshStandardMaterial({ color: 0x525641, roughness: 0.86 });
-    const vestMat = new THREE.MeshStandardMaterial({ color: 0x2b3029, roughness: 0.72 });
-    const packMat = new THREE.MeshStandardMaterial({ color: 0x3f4232, roughness: 0.84 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x1d1b18, roughness: 0.85 });
-    const squadMat = new THREE.MeshStandardMaterial({ color: squadHex, emissive: squadHex, emissiveIntensity: 0.22, roughness: 0.5 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xcaa076, roughness: 0.8 });
-    const helmetMat = new THREE.MeshStandardMaterial({ color: 0x3b4235, roughness: 0.58 });
-    const goggleMat = new THREE.MeshStandardMaterial({ color: 0xd97b18, metalness: 0.85, roughness: 0.14 });
-    const maskMat = new THREE.MeshStandardMaterial({ color: 0x222622, roughness: 0.9 });
-    const gunMat = new THREE.MeshStandardMaterial({ color: 0x1f2426, metalness: 0.75, roughness: 0.32 });
+    const camoMat = new THREE.MeshStandardMaterial({ color: 0x5c5b43, roughness: 0.84 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x4b4c39, roughness: 0.88 });
+    const vestMat = new THREE.MeshStandardMaterial({ color: 0x262b24, roughness: 0.68, metalness: 0.12 });
+    const packMat = new THREE.MeshStandardMaterial({ color: 0x3a3e2e, roughness: 0.82 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x1b1916, roughness: 0.82 });
+    const squadMat = new THREE.MeshStandardMaterial({ color: squadHex, emissive: squadHex, emissiveIntensity: 0.25, roughness: 0.45 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99c72, roughness: 0.72 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: 0x363e31, roughness: 0.50, metalness: 0.16 });
+    const goggleMat = new THREE.MeshStandardMaterial({ color: 0xe68419, metalness: 0.88, roughness: 0.12 });
+    const maskMat = new THREE.MeshStandardMaterial({ color: 0x202420, roughness: 0.88 });
+    const gunMat = new THREE.MeshStandardMaterial({ color: 0x1c2123, metalness: 0.80, roughness: 0.28 });
+    const tanAccentMat = new THREE.MeshStandardMaterial({ color: 0x8d7a55, roughness: 0.72 });
 
-    // Body root (tilts flat to horizontal when Prone!)
+    // Body root (tilts smoothly when Prone or Downed)
     const bodyRoot = new THREE.Group();
     group.add(bodyRoot);
 
-    // Articulated Legs with Combat Boots
+    // Organic Articulated Legs (tapered thighs, rounded knee pads, tapered calves, contoured combat boots)
     function makeLeg(zOff) {
       const leg = new THREE.Group();
-      leg.position.set(0, 14, zOff);
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(5.8, 11, 5.8), camoMat);
-      thigh.position.y = -5.5; thigh.castShadow = true; leg.add(thigh);
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(7.5, 4.2, 5.8), bootMat);
-      boot.position.set(1.2, -12, 0); boot.castShadow = true; leg.add(boot);
+      leg.position.set(0, 15.2, zOff);
+
+      // Hip joint sphere
+      const hip = new THREE.Mesh(new THREE.SphereGeometry(2.6, 12, 10), pantsMat);
+      hip.position.y = -0.8; leg.add(hip);
+
+      // Tapered muscular thigh
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(2.65, 2.15, 7.6, 12), pantsMat);
+      thigh.position.set(0.2, -4.4, 0); thigh.castShadow = true; leg.add(thigh);
+
+      // Rounded spherical knee joint + armored tactical knee pad
+      const knee = new THREE.Mesh(new THREE.SphereGeometry(2.15, 10, 8), pantsMat);
+      knee.position.set(0.4, -8.0, 0); leg.add(knee);
+      const kneePad = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 8), vestMat);
+      kneePad.scale.set(0.75, 1.05, 0.92);
+      kneePad.position.set(1.7, -8.0, 0); leg.add(kneePad);
+
+      // Tapered calf/shin
+      const calf = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 1.65, 6.2, 12), pantsMat);
+      calf.position.set(0.0, -11.2, 0); calf.castShadow = true; leg.add(calf);
+
+      // Contoured combat boot (rounded ankle cuff + organic oval toe)
+      const ankle = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.95, 2.8, 10), bootMat);
+      ankle.position.set(0.2, -13.6, 0); ankle.castShadow = true; leg.add(ankle);
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(2.1, 12, 8), bootMat);
+      foot.scale.set(1.85, 0.68, 0.92);
+      foot.position.set(1.8, -14.6, 0); foot.castShadow = true; leg.add(foot);
       return leg;
     }
-    const leftLeg = makeLeg(-4.2);
-    const rightLeg = makeLeg(4.2);
+    const leftLeg = makeLeg(-3.3);
+    const rightLeg = makeLeg(3.3);
     bodyRoot.add(leftLeg);
     bodyRoot.add(rightLeg);
 
-    // Upper Torso & Spec-Ops Gear
+    // Upper Torso & Realistic Contoured Spec-Ops Gear
     const upper = new THREE.Group();
-    upper.position.y = 14;
+    upper.position.y = 14.8;
     bodyRoot.add(upper);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(10.5, 14.5, 14.5), vestMat);
-    torso.position.y = 7.2; torso.castShadow = true; upper.add(torso);
+    // Rounded pelvis & tactical utility belt
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(4.6, 14, 10), pantsMat);
+    pelvis.scale.set(0.88, 0.62, 1.28);
+    pelvis.position.set(0, 1.0, 0); upper.add(pelvis);
 
-    // Ammo pouches on chest
-    for (let pz = -4; pz <= 4; pz += 4) {
-      const pouch = new THREE.Mesh(new THREE.BoxGeometry(2.6, 5.2, 3.0), packMat);
-      pouch.position.set(6.0, 5.5, pz);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 4.9, 1.8, 16), bootMat);
+    belt.scale.set(0.84, 1.0, 1.24);
+    belt.position.set(0, 2.3, 0); upper.add(belt);
+
+    // Sculpted athletic V-tapered upper torso (wider shoulders, trimmer waist)
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 4.3, 12.2, 16), camoMat);
+    torso.scale.set(0.76, 1.0, 1.22);
+    torso.position.set(0, 8.2, 0); torso.castShadow = true; upper.add(torso);
+
+    // Contoured ballistic plate carrier vest wrapping smoothly around chest & back
+    const plateCarrier = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 4.75, 9.6, 16), vestMat);
+    plateCarrier.scale.set(0.82, 1.0, 1.12);
+    plateCarrier.position.set(0.25, 8.6, 0); plateCarrier.castShadow = true; upper.add(plateCarrier);
+
+    // Rounded shoulder trap collar & tactical neck guard
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.95, 8, 16), vestMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0.2, 14.0, 0); upper.add(collar);
+
+    // Rounded chest ammo mag pouches (cylindrical tactical pouches)
+    for (let pz = -2.8; pz <= 2.8; pz += 2.8) {
+      const pouch = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.15, 4.2, 10), packMat);
+      pouch.scale.set(0.7, 1.0, 1.05);
+      pouch.position.set(4.9, 6.4, pz);
       upper.add(pouch);
     }
 
-    // Tactical Radio Backpack + Whip Antenna
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(5.5, 11, 10.5), packMat);
-    pack.position.set(-7.2, 8, 0); pack.castShadow = true; upper.add(pack);
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 16, 5), bootMat);
-    ant.position.set(-8.5, 19, -3.5); upper.add(ant);
+    // Contoured Tactical Radio Pack + Whip Antenna + Shoulder Mic
+    const pack = new THREE.Mesh(new THREE.SphereGeometry(4.4, 14, 12), packMat);
+    pack.scale.set(0.68, 1.35, 1.12);
+    pack.position.set(-5.2, 8.8, 0); pack.castShadow = true; upper.add(pack);
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 17, 6), bootMat);
+    ant.position.set(-6.0, 19.5, -3.2); upper.add(ant);
+    const radioMic = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.0, 8), bootMat);
+    radioMic.position.set(3.8, 12.2, -3.4); upper.add(radioMic);
 
-    // Squad-colored Armored Shoulder Pads
-    const padL = new THREE.Mesh(new THREE.BoxGeometry(7.2, 4.5, 3.8), squadMat);
-    padL.position.set(0, 12.2, -8.8); upper.add(padL);
-    const padR = padL.clone(); padR.position.z = 8.8; upper.add(padR);
+    // Smooth Rounded Anatomical Arms with Deltoid Shoulders, Elbows, Forearms & Gloved Hands
+    function buildArm(side) {
+      // side: -1 = left (-Z), +1 = right (+Z)
+      const arm = new THREE.Group();
+      arm.position.set(0.2, 12.6, side * 6.8);
 
-    // Articulated Arms
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(11, 4.2, 4.2), camoMat);
-    armL.position.set(6.5, 9.8, -7.8); armL.rotation.y = -0.35; upper.add(armL);
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(11, 4.2, 4.2), camoMat);
-    armR.position.set(6.5, 9.8, 7.8); armR.rotation.y = 0.25; upper.add(armR);
+      // Rounded deltoid shoulder + squad identification patch
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(2.35, 12, 10), camoMat);
+      shoulder.castShadow = true; arm.add(shoulder);
+      const patch = new THREE.Mesh(new THREE.CylinderGeometry(2.42, 2.42, 1.6, 12), squadMat);
+      patch.position.set(0, -1.2, 0); arm.add(patch);
 
-    // Head + Balaclava Mask + FAST Helmet + Reflective Goggles + NVG Mount
-    const head = new THREE.Mesh(new THREE.BoxGeometry(7.2, 7.4, 7.2), skinMat);
-    head.position.y = 18.4; head.castShadow = true; upper.add(head);
-    const mask = new THREE.Mesh(new THREE.BoxGeometry(7.5, 3.6, 7.5), maskMat);
-    mask.position.y = 16.5; upper.add(mask);
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(5.1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), helmetMat);
-    helmet.position.y = 19.6; helmet.castShadow = true; upper.add(helmet);
-    const goggles = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.5, 6.8), goggleMat);
-    goggles.position.set(3.5, 19.0, 0); upper.add(goggles);
-    const nvg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 2.6), bootMat);
-    nvg.position.set(4.5, 22.4, 0); upper.add(nvg);
+      // Upper arm angled slightly forward
+      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 1.55, 6.2, 10), camoMat);
+      upperArm.position.set(1.6, -3.2, side * 0.2);
+      upperArm.rotation.z = 0.46;
+      upperArm.castShadow = true; arm.add(upperArm);
 
-    // Equipped 3D Weapon Barrel pointing along +X
-    const rifle = new THREE.Mesh(new THREE.BoxGeometry(23, 2.6, 2.4), gunMat);
-    rifle.position.set(14, 9.6, 4.2); rifle.castShadow = true; upper.add(rifle);
+      // Rounded elbow joint
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(1.55, 10, 8), vestMat);
+      elbow.position.set(3.2, -5.6, side * 0.1); arm.add(elbow);
 
-    // Floating tactical callsign + HP & Armor bars
+      // Tapered forearm reaching toward weapon grip
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(1.52, 1.25, 6.4, 10), camoMat);
+      forearm.position.set(6.2, -4.7, -side * 1.6);
+      forearm.rotation.z = -1.25;
+      forearm.rotation.y = side * 0.48;
+      forearm.castShadow = true; arm.add(forearm);
+
+      // Rounded tactical gloved hand
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(1.45, 10, 8), bootMat);
+      hand.scale.set(1.2, 0.9, 0.95);
+      hand.position.set(9.1, -3.9, -side * 3.1); arm.add(hand);
+
+      return arm;
+    }
+    upper.add(buildArm(-1));
+    upper.add(buildArm(1));
+
+    // Anatomical Neck + Sculpted Oval Head + Shemagh/Balaclava + Curved FAST Helmet + Curved Visor!
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.25, 3.2, 12), skinMat);
+    neck.position.set(0.2, 15.0, 0); upper.add(neck);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(3.65, 18, 14), skinMat);
+    head.scale.set(1.04, 1.16, 0.95);
+    head.position.set(0.3, 18.6, 0); head.castShadow = true; upper.add(head);
+
+    // Lower-face tactical balaclava / mask hugging jawline organically
+    const mask = new THREE.Mesh(
+      new THREE.SphereGeometry(3.78, 16, 10, 0, Math.PI * 2, Math.PI * 0.50, Math.PI * 0.42),
+      maskMat
+    );
+    mask.scale.set(1.04, 1.15, 0.96);
+    mask.position.set(0.3, 18.6, 0); upper.add(mask);
+
+    // Curved Spec-Ops FAST Ballistic Helmet
+    const helmet = new THREE.Mesh(
+      new THREE.SphereGeometry(4.25, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      helmetMat
+    );
+    helmet.scale.set(1.08, 1.04, 1.02);
+    helmet.position.set(0.1, 19.3, 0); helmet.castShadow = true; upper.add(helmet);
+
+    // Squad-color tactical helmet band & comms earcup headset
+    const earL = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 1.1, 12), vestMat);
+    earL.rotation.x = Math.PI / 2;
+    earL.position.set(-0.2, 18.9, -3.9); upper.add(earL);
+    const earR = earL.clone(); earR.position.z = 3.9; upper.add(earR);
+
+    // Curved reflective amber ballistic goggles wrapping organically across +X face!
+    const visor = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.92, 3.92, 1.85, 18, 1, true, Math.PI * 0.5 - 0.72, 1.44),
+      goggleMat
+    );
+    visor.position.set(0.4, 19.2, 0); upper.add(visor);
+
+    // Sleek dual-tube NVG night-vision mount on helmet brow
+    const nvgBase = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 1.8, 10), bootMat);
+    nvgBase.rotation.z = Math.PI / 2;
+    nvgBase.position.set(4.2, 21.8, 0); upper.add(nvgBase);
+    for (const nz of [-0.95, 0.95]) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.62, 2.6, 10), bootMat);
+      tube.rotation.z = Math.PI / 2;
+      tube.position.set(5.1, 21.6, nz); upper.add(tube);
+    }
+
+    // Detailed Multi-Part 3D Tactical Rifle pointing cleanly along +X
+    const rifle = new THREE.Group();
+    rifle.position.set(10.0, 9.0, 2.2);
+    addPart(rifle, new THREE.CylinderGeometry(0.85, 1.05, 8.0, 10), tanAccentMat, -4.0, -0.3, 0, 0, 0, Math.PI / 2); // Stock
+    addPart(rifle, new THREE.CylinderGeometry(1.15, 1.15, 9.5, 10), gunMat, 2.5, 0.2, 0, 0, 0, Math.PI / 2); // Receiver
+    addPart(rifle, new THREE.CylinderGeometry(0.9, 0.95, 7.2, 10), tanAccentMat, 9.6, 0.2, 0, 0, 0, Math.PI / 2); // Handguard
+    addPart(rifle, new THREE.CylinderGeometry(0.42, 0.48, 8.8, 10), gunMat, 16.0, 0.35, 0, 0, 0, Math.PI / 2); // Barrel
+    addPart(rifle, new THREE.CylinderGeometry(0.68, 0.72, 4.4, 8), vestMat, 4.5, -2.5, 0, 0, 0, 0.26); // Curved mag
+    addPart(rifle, new THREE.CylinderGeometry(0.62, 0.56, 4.8, 10), gunMat, 2.2, 1.65, 0, 0, 0, Math.PI / 2); // Optic scope
+    rifle.castShadow = true;
+    upper.add(rifle);
+
+    // Floating tactical callsign + HP bar
     const labelEl = document.createElement('div');
     labelEl.className = 'enemy-tag';
     labelEl.innerHTML = `<div class="enemy-name"></div><div class="enemy-hp-bg"><div class="enemy-hp-fill"></div></div>`;
-    labelEl.querySelector('.enemy-name').textContent = name;
+    const nameEl = labelEl.querySelector('.enemy-name');
+    nameEl.textContent = name;
     labelsLayer.appendChild(labelEl);
 
     group.userData = {
-      bodyRoot, leftLeg, rightLeg, upper, rifle, labelEl,
+      bodyRoot, leftLeg, rightLeg, upper, rifle, labelEl, nameEl,
       hpFill: labelEl.querySelector('.enemy-hp-fill'),
       sx: 0, sy: 0, sz: 0, sYaw: 0, initialized: false,
       stride: 0, deadTilt: 0, proneLerp: 0,
-      materials: [camoMat, vestMat, packMat, bootMat, squadMat, skinMat, helmetMat, goggleMat, maskMat, gunMat]
+      materials: [
+        camoMat, pantsMat, vestMat, packMat, bootMat, squadMat,
+        skinMat, helmetMat, goggleMat, maskMat, gunMat, tanAccentMat
+      ]
     };
 
     scene.add(group);
     return group;
   }
 
-  function hasLineOfSight(x1, y1, x2, y2) {
-    if (!mapData) return true;
-    for (let i = 0; i < mapData.obstacles.length; i++) {
-      const o = mapData.obstacles[i];
-      if (o.t === 'bush' || o.t === 'trench' || o.t === 'platform' || o.t === 'ramp') continue;
-      if (segIntersectsRect(x1, y1, x2, y2, o)) return false;
-    }
-    return true;
-  }
-
-  function segIntersectsRect(x1, y1, x2, y2, r) {
+  function segRectHitFraction(x1, y1, x2, y2, r) {
     const dx = x2 - x1, dy = y2 - y1;
     let tMin = 0, tMax = 1;
     if (Math.abs(dx) < 1e-6) {
-      if (x1 < r.x || x1 > r.x + r.w) return false;
+      if (x1 < r.x || x1 > r.x + r.w) return null;
     } else {
       let t1 = (r.x - x1) / dx, t2 = (r.x + r.w - x1) / dx;
       if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
       tMin = Math.max(tMin, t1); tMax = Math.min(tMax, t2);
-      if (tMin > tMax) return false;
+      if (tMin > tMax) return null;
     }
     if (Math.abs(dy) < 1e-6) {
-      if (y1 < r.y || y1 > r.y + r.h) return false;
+      if (y1 < r.y || y1 > r.y + r.h) return null;
     } else {
       let t1 = (r.y - y1) / dy, t2 = (r.y + r.h - y1) / dy;
       if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
       tMin = Math.max(tMin, t1); tMax = Math.min(tMax, t2);
-      if (tMin > tMax) return false;
+      if (tMin > tMax) return null;
     }
-    return tMin <= 1 && tMax >= 0;
+    if (tMin <= 1 && tMax >= 0) return Math.max(0, tMin);
+    return null;
   }
 
-  function spawnImpactBurst(x, z, colorHex, count) {
-    const gy = surfaceHeight(x, z) + 20;
+  function hasLineOfSight(x1, y1, x2, y2, z1, z2) {
+    if (!mapData) return true;
+    const eye1 = z1 != null ? z1 : (terrainHeight(x1, y1) + 26.0);
+    const eye2 = z2 != null ? z2 : (terrainHeight(x2, y2) + 26.0);
+
+    for (let i = 0; i < mapData.obstacles.length; i++) {
+      const o = mapData.obstacles[i];
+      if (o.t === 'bush' || o.t === 'trench' || o.t === 'platform' || o.t === 'ramp' || o.t === 'signboard') continue;
+      const t = segRectHitFraction(x1, y1, x2, y2, o);
+      if (t == null) continue;
+      const hitX = x1 + (x2 - x1) * t;
+      const hitY = y1 + (y2 - y1) * t;
+      const rayZ = eye1 + (eye2 - eye1) * t;
+      const gZ = terrainHeight(hitX, hitY);
+      const bz = o.bz || 0;
+      const obsBottom = gZ + bz;
+      const obsTop = gZ + bz + (o.h3d || 42);
+      if (rayZ >= obsBottom - 2.0 && rayZ <= obsTop + 2.0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function spawnImpactBurst(x, z, colorHex, count, elevY) {
+    const gy = elevY != null ? elevY : (surfaceHeight(x, z) + 20);
     const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92 });
-    const geo = new THREE.BoxGeometry(2.8, 2.8, 2.8);
+    const geo = new THREE.SphereGeometry(1.7, 6, 6);
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(geo, mat.clone());
       m.position.set(x, gy, z);
       scene.add(m);
       dynamicEffects.push({
         mesh: m,
-        vx: (Math.random() - 0.5) * 100,
-        vy: 35 + Math.random() * 80,
-        vz: (Math.random() - 0.5) * 100,
-        age: 0, dur: 0.36 + Math.random() * 0.2
+        vx: (Math.random() - 0.5) * 105,
+        vy: 35 + Math.random() * 85,
+        vz: (Math.random() - 0.5) * 105,
+        age: 0, dur: 0.34 + Math.random() * 0.18
       });
     }
   }
@@ -928,28 +1224,34 @@
       if (ev.t === 'shot') {
         window.DeltaAudio3D.playWeaponShot(ev.w || 'assault', ev.x, ev.y, listenerX, listenerZ, listenerYaw);
         if (ev.an === localPlayerName) {
-          recoilAmount = ev.w === 'sniper' ? 1.0 : (ev.w === 'shotgun' ? 0.9 : (ev.w === 'assault' ? 0.35 : 0.28));
-          muzzleTimer = 0.06;
+          recoilAmount = ev.w === 'sniper' ? 0.95 : (ev.w === 'shotgun' ? 0.85 : (ev.w === 'assault' ? 0.28 : 0.22));
+          muzzleTimer = 0.055;
         }
       } else if (ev.t === 'knife') {
         window.DeltaAudio3D.playKnifeSlash(ev.x, ev.y, listenerX, listenerZ, listenerYaw);
         if (ev.an === localPlayerName) knifeSlashProgress = 1.0;
       } else if (ev.t === 'pickup') {
         spawnImpactBurst(ev.x, ev.y, 0xffd54f, 10);
-        if (ev.an === localPlayerName) window.DeltaAudio3D.playPickup();
-      } else if (ev.t === 'hit') {
-        spawnImpactBurst(ev.x, ev.y, 0xff5252, 7);
         if (ev.an === localPlayerName) {
-          hitmarkerTimer = 0.24;
-          window.DeltaAudio3D.playHitMarker();
+          window.DeltaAudio3D.playPickup();
+          window.DeltaAudio3D.playRadioBurst('pickup');
+        }
+      } else if (ev.t === 'hit') {
+        const isHeadshot = ev.w === 'headshot';
+        spawnImpactBurst(ev.x, ev.y, isHeadshot ? 0xffd54f : 0xff5252, isHeadshot ? 12 : 7);
+        if (ev.an === localPlayerName) {
+          hitmarkerTimer = isHeadshot ? 0.34 : 0.24;
+          if (hitmarkerEl) hitmarkerEl.classList.toggle('headshot', isHeadshot);
+          window.DeltaAudio3D.playHitMarker(isHeadshot);
         }
         if (ev.tn === localPlayerName) {
           damageFlash = 0.85;
           window.DeltaAudio3D.playDamageHit();
         }
       } else if (ev.t === 'kill') {
+        const isHeadshot = ev.w === 'headshot';
         spawnImpactBurst(ev.x, ev.y, 0xffb74d, 16);
-        if (ev.an === localPlayerName) window.DeltaAudio3D.playKillConfirm();
+        if (ev.an === localPlayerName) window.DeltaAudio3D.playKillConfirm(isHeadshot);
       }
     }
   }
@@ -1081,7 +1383,9 @@
     let speedMoved = 0;
     let isSprinting = false;
     if (camTarget) {
-      const targetGroundY = surfaceHeight(camTarget.x, camTarget.y);
+      const targetGroundY = typeof camTarget.z === 'number'
+        ? camTarget.z
+        : surfaceHeight(camTarget.x, camTarget.y, smoothCamY);
       const targetEyeH = camTarget.st === 2 ? 10.5 : (camTarget.st === 1 ? 20.5 : 32.5);
       isSprinting = !!camTarget.sp;
 
@@ -1106,7 +1410,12 @@
             window.DeltaAudio3D.updateFootsteps(moved, localP.st || 0, isSprinting);
             walkBobPhase += moved * (isSprinting ? 0.16 : 0.13);
           }
-          if (localP.hp < prevLocalHp) damageFlash = Math.min(1.0, damageFlash + 0.55);
+          if (localP.hp < prevLocalHp) {
+            damageFlash = Math.min(1.0, damageFlash + 0.55);
+            if (localP.hp <= 35 && prevLocalHp > 35) {
+              window.DeltaAudio3D.playRadioBurst('lowhp');
+            }
+          }
           prevLocalHp = localP.hp;
         }
       }
@@ -1121,7 +1430,7 @@
         if (weaponRig) weaponRig.visible = false;
       } else {
         camera.position.set(smoothCamX, smoothCamY + smoothEyeH + bobY, smoothCamZ);
-        const pitchR = Math.max(-0.62, Math.min(0.62, localPitch + recoilAmount * 0.065));
+        const pitchR = Math.max(-0.62, Math.min(0.62, localPitch + recoilAmount * 0.055));
         camera.lookAt(
           smoothCamX + Math.cos(localYaw) * Math.cos(pitchR) * 100,
           (smoothCamY + smoothEyeH + bobY) + Math.sin(pitchR) * 100,
@@ -1176,11 +1485,15 @@
       }
     }
 
-    // Update 3D Spec-Ops Soldiers with smooth 60FPS interpolation & crosshair lock detection!
+    // Update 3D Spec-Ops Soldiers with smooth 60FPS interpolation & precision crosshair lock!
     const seenIds = new Set();
     const visibleEnemies = [];
     const projVec = new THREE.Vector3();
     let crosshairLockedOnEnemy = false;
+
+    const localEyeZ = localP
+      ? (typeof localP.z === 'number' ? localP.z : smoothCamY) + (localP.st === 2 ? 10 : (localP.st === 1 ? 20 : 32))
+      : smoothCamY + 32;
 
     for (const p of latestPlayers) {
       seenIds.add(p.id);
@@ -1197,7 +1510,10 @@
       }
 
       const ud = sMesh.userData;
-      const targetY = surfaceHeight(p.x, p.y);
+      if (p.n && ud.nameEl && ud.nameEl.textContent !== p.n) {
+        ud.nameEl.textContent = p.n;
+      }
+      const targetY = typeof p.z === 'number' ? p.z : surfaceHeight(p.x, p.y, ud.sy);
       if (!ud.initialized || Math.hypot(p.x - ud.sx, p.y - ud.sz) > 200) {
         ud.sx = p.x; ud.sy = targetY; ud.sz = p.y; ud.sYaw = p.a;
         ud.initialized = true;
@@ -1231,11 +1547,12 @@
         ud.deadTilt = 0;
       }
 
-      // LOS & stealth concealment
+      // Full 3D Line of Sight (supports 2nd-floor rooftop battles!) & stealth concealment
       let visible = true;
       let opacity = 1.0;
       if (!isSpectating && localP) {
-        if (!hasLineOfSight(localP.x, localP.y, p.x, p.y)) {
+        const targetEyeZ = targetY + (p.st === 2 ? 9 : (p.st === 1 ? 19 : 28));
+        if (!hasLineOfSight(localP.x, localP.y, p.x, p.y, localEyeZ, targetEyeZ)) {
           visible = false;
         } else if (p.hd && !p.rv) {
           const dist = Math.hypot(p.x - localP.x, p.y - localP.y);
@@ -1259,23 +1576,27 @@
         ud.proneLerp += ((isProne ? 1 : 0) - ud.proneLerp) * Math.min(1, dt * 10);
         ud.bodyRoot.rotation.z = -ud.proneLerp * (Math.PI * 0.44);
         ud.bodyRoot.position.y = ud.proneLerp * 5.5;
-        ud.upper.position.y += ((isCrouch ? 9.0 : 14.0) - ud.upper.position.y) * Math.min(1, dt * 12);
+        ud.upper.position.y += ((isCrouch ? 9.8 : 14.8) - ud.upper.position.y) * Math.min(1, dt * 12);
 
         const swing = isProne ? 0 : Math.sin(ud.stride) * 0.58;
         ud.leftLeg.rotation.z = swing;
         ud.rightLeg.rotation.z = -swing;
-        ud.rifle.scale.x = p.w === 'sniper' ? 1.45 : (p.w === 'knife' ? 0.42 : (p.w === 'pistol' ? 0.65 : 1.05));
+        ud.rifle.scale.x = p.w === 'sniper' ? 1.38 : (p.w === 'knife' ? 0.36 : (p.w === 'pistol' ? 0.58 : 1.0));
 
-        // Project enemy center chest to screen to test exact Crosshair Lock!
-        const chestH = isProne ? 9 : (isCrouch ? 19 : 24);
-        projVec.set(ud.sx, ud.sy + chestH, ud.sz);
-        projVec.project(camera);
-        if (projVec.z < 1.0 && Math.abs(projVec.x) < 0.065 && Math.abs(projVec.y) < 0.11) {
-          crosshairLockedOnEnemy = true;
+        // Project enemy center chest & head to screen for exact precision Crosshair Lock!
+        const chestH = isProne ? 9 : (isCrouch ? 19 : 25);
+        const headH = isProne ? 11 : (isCrouch ? 25 : 34);
+        for (const hOff of [chestH, headH]) {
+          projVec.set(ud.sx, ud.sy + hOff, ud.sz);
+          projVec.project(camera);
+          if (projVec.z < 1.0 && Math.abs(projVec.x) < 0.082 && Math.abs(projVec.y) < 0.12) {
+            crosshairLockedOnEnemy = true;
+            break;
+          }
         }
 
         // Project callsign + HP bar above helmet
-        projVec.set(ud.sx, ud.sy + (isProne ? 18 : (isCrouch ? 34 : 43)), ud.sz);
+        projVec.set(ud.sx, ud.sy + (isProne ? 18 : (isCrouch ? 35 : 44)), ud.sz);
         projVec.project(camera);
         if (projVec.z < 1.0 && Math.abs(projVec.x) <= 1.08 && Math.abs(projVec.y) <= 1.08) {
           const sx = (projVec.x * 0.5 + 0.5) * window.innerWidth;
@@ -1302,22 +1623,31 @@
       if (!seenIds.has(id)) { scene.remove(mesh); mesh.userData.labelEl.remove(); soldierMap.delete(id); }
     }
 
-    // Update 3D glowing bullet tracers
+    // Update instant 3D glowing ballistic tracer beams from muzzle (px, py) to hit point (x, y)
     const seenProj = new Set();
     for (const pr of latestProjectiles) {
       seenProj.add(pr.id);
       let mesh = projectileMeshes.get(pr.id);
+      const dx = pr.x - pr.px;
+      const dz = pr.y - pr.py;
+      const dist = Math.max(12, Math.hypot(dx, dz));
       if (!mesh) {
         const isBig = pr.w === 'sniper' || pr.w === 'shotgun';
-        const geo = new THREE.CylinderGeometry(isBig ? 0.95 : 0.65, isBig ? 0.95 : 0.65, isBig ? 34 : 20, 6);
+        const geo = new THREE.CylinderGeometry(isBig ? 0.55 : 0.36, isBig ? 0.55 : 0.36, 1.0, 6);
         geo.rotateZ(Math.PI / 2);
-        const mat = new THREE.MeshBasicMaterial({ color: pr.w === 'sniper' ? 0xfff59d : 0xffb74d });
+        const mat = new THREE.MeshBasicMaterial({
+          color: pr.w === 'sniper' ? 0xfff9c4 : 0xffcc80,
+          transparent: true,
+          opacity: 0.88,
+        });
         mesh = new THREE.Mesh(geo, mat);
         scene.add(mesh);
         projectileMeshes.set(pr.id, mesh);
       }
-      mesh.position.set(pr.x, pr.z || (surfaceHeight(pr.x, pr.y) + 23), pr.y);
-      mesh.rotation.y = -Math.atan2(pr.y - pr.py, pr.x - pr.px);
+      const elev = typeof pr.z === 'number' ? pr.z : (surfaceHeight(pr.x, pr.y) + 24);
+      mesh.scale.set(dist, 1, 1);
+      mesh.position.set((pr.px + pr.x) * 0.5, elev, (pr.py + pr.y) * 0.5);
+      mesh.rotation.y = -Math.atan2(dz, dx);
     }
     for (const [id, mesh] of projectileMeshes.entries()) {
       if (!seenProj.has(id)) { scene.remove(mesh); projectileMeshes.delete(id); }
@@ -1411,6 +1741,7 @@
       }
 
       const lp = latestPlayers.find(p => p.id === localPlayerId);
+      if (lp && lp.n) localPlayerName = lp.n;
       handleEvents(snap.events, lp ? lp.x : 1200, lp ? lp.y : 900, localYaw);
     },
 

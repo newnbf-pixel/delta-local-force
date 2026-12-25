@@ -31,15 +31,24 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.settings.playerName);
+    widget.settings.addListener(_onSettingsChanged);
+  }
+
+  void _onSettingsChanged() {
+    if (!mounted) return;
+    if (_nameController.text != widget.settings.playerName) {
+      _nameController.text = widget.settings.playerName;
+    }
   }
 
   @override
   void dispose() {
+    widget.settings.removeListener(_onSettingsChanged);
     _nameController.dispose();
     super.dispose();
   }
 
-  bool _validateAndSaveName(AppStrings s) {
+  bool _validateAndSaveName(AppStrings s, {bool showSavedToast = false}) {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() => _nameError = s.enterNameError);
@@ -47,6 +56,15 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() => _nameError = null);
     widget.settings.setPlayerName(name);
+    if (showSavedToast && mounted) {
+      FocusScope.of(context).unfocus();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${s.nameSavedMsg}: $name'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
     return true;
   }
 
@@ -201,30 +219,67 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   const SizedBox(height: 22),
 
-                  Text(
-                    s.playerName,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: DeltaTheme.textPrimary,
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.playerName,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: DeltaTheme.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        s.editPlayerNameBtn,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: DeltaTheme.sandAccent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
-                  TextField(
-                    controller: _nameController,
-                    maxLength: 16,
-                    textInputAction: TextInputAction.done,
-                    onChanged: (v) {
-                      if (_nameError != null && v.trim().isNotEmpty) {
-                        setState(() => _nameError = null);
-                      }
-                    },
-                    decoration: InputDecoration(
-                      hintText: s.playerNameHint,
-                      prefixIcon: const Icon(Icons.person, color: DeltaTheme.sandAccent),
-                      errorText: _nameError,
-                      counterText: '',
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _nameController,
+                          maxLength: 18,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _validateAndSaveName(s, showSavedToast: true),
+                          onChanged: (v) {
+                            if (_nameError != null && v.trim().isNotEmpty) {
+                              setState(() => _nameError = null);
+                            }
+                          },
+                          decoration: InputDecoration(
+                            hintText: s.playerNameHint,
+                            prefixIcon: const Icon(Icons.edit, color: DeltaTheme.sandAccent),
+                            errorText: _nameError,
+                            counterText: '',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 54,
+                        child: ElevatedButton.icon(
+                          onPressed: () => _validateAndSaveName(s, showSavedToast: true),
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(86, 54),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            backgroundColor: DeltaTheme.surfaceElevated,
+                            foregroundColor: DeltaTheme.sandAccent,
+                            side: const BorderSide(color: DeltaTheme.sandAccent, width: 1.2),
+                          ),
+                          icon: const Icon(Icons.check, size: 18),
+                          label: Text(s.saveNameBtn, style: const TextStyle(fontSize: 13)),
+                        ),
+                      ),
+                    ],
                   ),
 
                   const SizedBox(height: 20),
