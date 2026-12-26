@@ -15,54 +15,115 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  group('Expanded 4400x3400 Open World, Beyond-Wall Gates, Windowed Buildings & Trees', () {
-    test('HQ has shooting windows, indoor stealth, signboard, palm trees, and open compound gates to roam outside', () {
+  group('Massive 8000x6000 Open World, Unobstructed 3-Story Stairs, Windowed HQ & Trees', () {
+    test('HQ has 3 climbable floors, shooting windows, signboard, palm trees, and vast open desert beyond compound walls', () {
       const map = GameMap.desertOutpost;
-      expect(map.width, 4400);
-      expect(map.height, 3400);
+      expect(map.width, 8000);
+      expect(map.height, 6000);
 
-      // Signboard «ميدان نواف فراج العنزي» mounted on HQ
+      // Signboard «ميدان نواف فراج العنزي» mounted on 3-Story HQ
       final signboards = map.obstacles.where((o) => o.type == ObstacleType.signboard).toList();
       expect(signboards.isNotEmpty, isTrue);
       expect(signboards.first.label, 'ميدان نواف فراج العنزي');
 
       // Realistic Date Palm & Acacia trees exist
       final trees = map.obstacles.where((o) => o.type == ObstacleType.tree).toList();
-      expect(trees.length, greaterThanOrEqualTo(20));
+      expect(trees.length, greaterThanOrEqualTo(30));
 
-      // Players can walk freely OUT through the South Compound Gate (x=2200, y=2580 -> outer desert y=3000!)
-      final (gateX, gateY) = map.resolvePlayerPosition(2200, 2585, 17.5, playerZ: map.terrainHeight(2200, 2585));
-      expect(gateX, closeTo(2200, 1.0));
-      expect(gateY, closeTo(2585, 1.0));
-      final (outX, outY) = map.resolvePlayerPosition(550, 1700, 17.5, playerZ: map.terrainHeight(550, 1700));
-      expect(outX, closeTo(550, 1.0));
-      expect(outY, closeTo(1700, 1.0));
+      // Players can walk freely OUT through Compound Gates thousands of units into outer desert!
+      final (gateX, gateY) = map.resolvePlayerPosition(4000, 3885, 17.5, playerZ: map.terrainHeight(4000, 3885));
+      expect(gateX, closeTo(4000, 1.0));
+      expect(gateY, closeTo(3885, 1.0));
+      final (farWestX, farWestY) = map.resolvePlayerPosition(600, 3000, 17.5, playerZ: map.terrainHeight(600, 3000));
+      expect(farWestX, closeTo(600, 1.0));
+      expect(farWestY, closeTo(3000, 1.0));
 
-      // Multi-story central HQ at (2200, 1700): ground floor enterable + 2nd-floor sniper window LOS downward!
-      final baseCenter = map.terrainHeight(2200, 1700);
-      expect(map.isInsideBuilding(2200, 1700), isTrue);
-      expect(map.surfaceHeight(2200, 1700, currentZ: baseCenter), closeTo(baseCenter, 0.01));
-      expect(map.surfaceHeight(2200, 1700, currentZ: baseCenter + 56), closeTo(baseCenter + 56, 0.01));
+      // Grand 3-Story Central HQ at (3920, 3000): Floor 1 (0), Floor 2 (+58), Floor 3 (+116)
+      final baseCenter = map.terrainHeight(3920, 3000);
+      expect(map.isInsideBuilding(3920, 3000), isTrue);
+      expect(map.surfaceHeight(3920, 3000, currentZ: baseCenter), closeTo(baseCenter, 0.01));
+      expect(map.surfaceHeight(3920, 3000, currentZ: baseCenter + 58), closeTo(baseCenter + 58, 0.01));
+      expect(map.surfaceHeight(3920, 3000, currentZ: baseCenter + 116), closeTo(baseCenter + 116, 0.01));
 
-      // Shooting DOWN through the 2nd-floor South open window bay (x=2110, eye z=base+56+32=88) to outdoor courtyard (x=2110, y=2020, z=base+24)!
-      final southOutBase = map.terrainHeight(2110, 2020);
+      // Shooting DOWN from near the 3rd-floor South open window bay (x=3840, y=3155, eye z=base+116+32=148) to outdoor courtyard!
+      final southOutBase = map.terrainHeight(3840, 3420);
       expect(
-        map.hasLineOfSight(2110, 1790, 2110, 2020, z1: baseCenter + 88, z2: southOutBase + 24),
+        map.hasLineOfSight(3840, 3155, 3840, 3420, z1: baseCenter + 148, z2: southOutBase + 24),
         isTrue,
       );
 
-      // Stepping off top of West staircase ramp (x=2018) onto 2nd floor is unobstructed
-      final topRampZ = map.surfaceHeight(2018, 1700, currentZ: baseCenter + 52);
-      expect(topRampZ, greaterThan(baseCenter + 52));
-      final (rx, _) = map.resolvePlayerPosition(2030, 1700, 15, playerZ: topRampZ);
-      expect(rx, closeTo(2030, 0.1));
+      // North trench at (3660..4340, 2445..2519) lowers surfaceHeight by -16
+      final baseTrench = map.terrainHeight(4000, 2480);
+      expect(map.surfaceHeight(4000, 2480), closeTo(baseTrench - 16, 0.01));
 
-      // North trench at (1860..2540, 1225..1299) lowers surfaceHeight by -16
-      final baseTrench = map.terrainHeight(2200, 1260);
-      expect(map.surfaceHeight(2200, 1260), closeTo(baseTrench - 16, 0.01));
+      // Oasis bush at (3200..3304, 2740..2826) is a hiding spot
+      expect(map.isInsideHidingSpot(3250, 2780), isTrue);
+    });
 
-      // Oasis bush at (1420..1520, 1430..1514) is a hiding spot
-      expect(map.isInsideHidingSpot(1460, 1470), isTrue);
+    test('REAL WALKING TEST: player smoothly climbs HQ stairs Ground -> Floor 2 (+58) -> Floor 3 (+116) with zero snagging', () {
+      const map = GameMap.desertOutpost;
+      // Custom spawn right at the foot of the West HQ staircase (x=3550, y=3000)
+      final testMap = GameMap(
+        id: map.id,
+        width: map.width,
+        height: map.height,
+        groundColorHex: map.groundColorHex,
+        gridColorHex: map.gridColorHex,
+        obstacles: map.obstacles,
+        spawns: const [
+          SpawnPoint(3550, 3000, 0.0), // Directly facing West HQ stairs (+X)
+          SpawnPoint(1450, 3000, 0.0), // Distant dummy player
+        ],
+        pickupSpawns: const [],
+      );
+
+      final sim = GameSimulationEngine(map: testMap, mode: MatchMode.endless);
+      sim.startMatch(const [
+        LobbyPlayer(id: 'p1', name: 'نواف', isHost: true, ready: true, connected: true, colorIndex: 0),
+        LobbyPlayer(id: 'p2', name: 'Bravo', isHost: false, ready: true, connected: true, colorIndex: 1),
+      ]);
+      for (var i = 0; i < 65; i++) {
+        sim.step(0.05);
+      }
+
+      // 1) Walk straight East up West HQ stairs (x: 3550 -> 3820) onto FLOOR 2 (+58)
+      sim.applyInput('p1', const PlayerInput(moveX: 1.0, moveY: 0.0, aimAngle: 0.0));
+      WorldSnapshot? snap;
+      for (var i = 0; i < 45; i++) {
+        snap = sim.step(0.05);
+        final p1 = snap.players.firstWhere((p) => p.id == 'p1');
+        if (p1.x >= 3810) break;
+      }
+      final p1Floor2 = snap!.players.firstWhere((p) => p.id == 'p1');
+      final baseF2 = map.terrainHeight(p1Floor2.x, p1Floor2.y);
+      expect(p1Floor2.x, greaterThan(3780), reason: 'Must glide completely past top of West stairs without snagging!');
+      expect(p1Floor2.z, closeTo(baseF2 + 58.0, 2.0), reason: 'Must reach Floor 2 (+58)!');
+
+      // 2) Walk across Floor 2 to the East Terrace (x: ~4240, y: 2895)
+      for (var i = 0; i < 120; i++) {
+        final cur = snap!.players.firstWhere((p) => p.id == 'p1');
+        final dx = 4240.0 - cur.x;
+        final dy = 2895.0 - cur.y;
+        if (dx.abs() < 8 && dy.abs() < 8) break;
+        final len = math.sqrt(dx * dx + dy * dy);
+        sim.applyInput('p1', PlayerInput(moveX: dx / len, moveY: dy / len, aimAngle: 0.0));
+        snap = sim.step(0.05);
+      }
+      final p1Terrace = snap!.players.firstWhere((p) => p.id == 'p1');
+      expect(p1Terrace.x, greaterThan(4210));
+      expect(p1Terrace.z, greaterThan(map.terrainHeight(p1Terrace.x, p1Terrace.y) + 54.0));
+
+      // 3) Walk straight West up Floor 2 -> Floor 3 stairs (x: 4240 -> 4020) onto FLOOR 3 (+116)!
+      sim.applyInput('p1', const PlayerInput(moveX: -1.0, moveY: 0.0, aimAngle: math.pi));
+      for (var i = 0; i < 45; i++) {
+        snap = sim.step(0.05);
+        final p1 = snap.players.firstWhere((p) => p.id == 'p1');
+        if (p1.x <= 4020) break;
+      }
+      final p1Floor3 = snap!.players.firstWhere((p) => p.id == 'p1');
+      final baseF3 = map.terrainHeight(p1Floor3.x, p1Floor3.y);
+      expect(p1Floor3.x, lessThan(4060), reason: 'Must glide completely onto Floor 3 deck without snagging!');
+      expect(p1Floor3.z, closeTo(baseF3 + 116.0, 2.0), reason: 'Must reach Floor 3 (+116)!');
     });
 
     test('multi-IP QR invite payload round-trips all candidate IPs cleanly', () {

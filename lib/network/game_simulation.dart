@@ -645,9 +645,9 @@ class GameSimulationEngine {
         return;
       }
     }
-    // Patrol primarily around the compound & outer gates so action stays exciting across the huge world
-    final marginX = map.width > 3000 ? 750.0 : 150.0;
-    final marginY = map.height > 2400 ? 600.0 : 150.0;
+    // Patrol around the fortified compound & outer desert gates so targets stay exciting across the 8000x6000 world
+    final marginX = map.width > 6000 ? 2200.0 : (map.width > 3000 ? 750.0 : 150.0);
+    final marginY = map.height > 4500 ? 1600.0 : (map.height > 2400 ? 600.0 : 150.0);
     for (var tries = 0; tries < 8; tries++) {
       final wx = marginX + _rng.nextDouble() * (map.width - marginX * 2);
       final wy = marginY + _rng.nextDouble() * (map.height - marginY * 2);

@@ -18,9 +18,9 @@
   let sniperZoom = 8; // Variable high-power magnification: 4x, 8x, 14x, 20x!
 
   // Smooth interpolated camera state (eliminates 20Hz jitter completely!)
-  let smoothCamX = 2200;
+  let smoothCamX = 4000;
   let smoothCamY = 32;
-  let smoothCamZ = 1700;
+  let smoothCamZ = 3000;
   let smoothEyeH = 32.5;
   let camInitialized = false;
 
@@ -71,7 +71,7 @@
   let hitmarkerTimer = 0;
   let damageFlash = 0;
 
-  // Deterministic terrain & surface heights matching Dart's 4400x3400 GameMap identically!
+  // Deterministic terrain & 3-story surface heights matching Dart's 8000x6000 GameMap identically!
   function terrainHeight(x, y) {
     if (!mapData) return 0;
     const w = mapData.width;
@@ -81,45 +81,61 @@
     if (mapData.id === 'old_depot') {
       const nx = (x - cx) / (w * 0.5);
       const ny = (y - cy) / (h * 0.5);
-      const edge = Math.max(0.0, (nx * nx + ny * ny) - 0.38);
-      return edge * 52.0 + Math.sin(x * 0.0038) * Math.cos(y * 0.0042) * 5.0;
+      const edge = Math.max(0.0, (nx * nx + ny * ny) - 0.30);
+      return edge * 85.0 + Math.sin(x * 0.0028) * Math.cos(y * 0.0032) * 8.0;
     }
-    const dx = (x - cx) / 1150.0;
-    const dy = (y - cy) / 900.0;
+    const dx = (x - cx) / 1450.0;
+    const dy = (y - cy) / 1100.0;
     const r2 = dx * dx + dy * dy;
-    const centerFlat = Math.max(0.06, Math.min(1.0, r2 * 0.55));
-    const outerRise = Math.max(0.0, r2 - 0.92) * 26.0;
-    const h1 = Math.sin(x * 0.0032) * Math.cos(y * 0.0036) * 20.0;
-    const h2 = Math.sin((x + y) * 0.0022) * 12.0;
-    const h3 = Math.cos(x * 0.009 - y * 0.008) * 3.5;
-    return (h1 + h2 + h3) * centerFlat + outerRise;
+    const centerFlat = Math.max(0.03, Math.min(1.0, Math.max(0.0, r2 - 0.72) * 0.55));
+    const outerRidge = Math.max(0.0, r2 - 1.15) * 28.0;
+    const h1 = Math.sin(x * 0.0022) * Math.cos(y * 0.0025) * 32.0;
+    const h2 = Math.sin((x + y) * 0.0015) * 18.0;
+    const h3 = Math.cos(x * 0.006 - y * 0.0055) * 5.0;
+    return (h1 + h2 + h3) * centerFlat + outerRidge;
   }
 
   function surfaceHeight(x, y, currentZ) {
     const base = terrainHeight(x, y);
     if (!mapData) return base;
+    let bestRampZ = null;
+    let bestRampDiff = Infinity;
     let floorHeight = null;
+
+    // 1. Check walkable staircases FIRST (smooth 1st->2nd & 2nd->3rd floor climbing!)
+    for (let i = 0; i < mapData.obstacles.length; i++) {
+      const o = mapData.obstacles[i];
+      if (o.t !== 'ramp' || x < o.x || x > o.x + o.w || y < o.y || y > o.y + o.h) continue;
+      let f = 0.5;
+      if (o.rd === 'posX') f = (x - o.x) / o.w;
+      else if (o.rd === 'negX') f = 1 - (x - o.x) / o.w;
+      else if (o.rd === 'posY') f = (y - o.y) / o.h;
+      else if (o.rd === 'negY') f = 1 - (y - o.y) / o.h;
+      const rampZ = base + (o.bz || 0) + o.h3d * Math.max(0, Math.min(1, f));
+      if (currentZ == null) {
+        if (bestRampZ == null || rampZ > bestRampZ) bestRampZ = rampZ;
+      } else {
+        const diff = Math.abs(rampZ - currentZ);
+        if (diff <= 34.0 && diff < bestRampDiff) {
+          bestRampDiff = diff;
+          bestRampZ = rampZ;
+        }
+      }
+    }
+    if (bestRampZ != null) return bestRampZ;
+
+    // 2. Check multi-story platforms & trenches
     for (let i = 0; i < mapData.obstacles.length; i++) {
       const o = mapData.obstacles[i];
       if (x < o.x || x > o.x + o.w || y < o.y || y > o.y + o.h) continue;
       const bz = o.bz || 0;
-      if (o.t === 'ramp') {
-        let f = 0.5;
-        if (o.rd === 'posX') f = (x - o.x) / o.w;
-        else if (o.rd === 'negX') f = 1 - (x - o.x) / o.w;
-        else if (o.rd === 'posY') f = (y - o.y) / o.h;
-        else if (o.rd === 'negY') f = 1 - (y - o.y) / o.h;
-        const rampZ = base + bz + o.h3d * Math.max(0, Math.min(1, f));
-        if (currentZ == null || Math.abs(rampZ - currentZ) <= 28.0) {
-          return rampZ;
-        }
-      } else if (o.t === 'platform') {
+      if (o.t === 'platform') {
         const platZ = base + bz + o.h3d;
-        if (currentZ == null || currentZ >= platZ - 20.0) {
+        if (currentZ == null || currentZ >= platZ - 26.0) {
           floorHeight = Math.max(floorHeight == null ? base : floorHeight, platZ);
         }
       } else if (o.t === 'trench') {
-        if (currentZ == null || currentZ <= base + 14.0) {
+        if (currentZ == null || currentZ <= base + 16.0) {
           return base - Math.abs(o.h3d);
         }
       }
@@ -140,142 +156,172 @@
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     if (repeatX && repeatY) tex.repeat.set(repeatX, repeatY);
-    tex.anisotropy = 4;
+    tex.anisotropy = 8;
     return tex;
   }
 
+  // High-Resolution 512x512 Procedural PBR Diffuse + Bump Maps for Crisp Sniper-Game Fidelity!
   function buildTextures(isDepot) {
-    const groundTex = makeCanvasTexture(256, (g, s) => {
-      g.fillStyle = isDepot ? '#49504c' : '#c7a46c';
+    const groundTex = makeCanvasTexture(512, (g, s) => {
+      g.fillStyle = isDepot ? '#464d4a' : '#cda972';
       g.fillRect(0, 0, s, s);
-      for (let y = 0; y < s; y += 2) {
+      // Wind-swept Arabian sand ripples / asphalt grain
+      for (let y = 0; y < s; y += 3) {
+        const wave = Math.sin(y * 0.14) * 0.5 + 0.5;
         g.fillStyle = isDepot
-          ? `rgba(255,255,255,${0.02 + hash2(y, 3) * 0.035})`
-          : `rgba(145,105,52,${0.06 + Math.sin(y * 0.16) * 0.045})`;
-        g.fillRect(0, y, s, 2);
+          ? `rgba(255,255,255,${0.015 + hash2(y, 3) * 0.03})`
+          : `rgba(128,88,40,${0.04 + wave * 0.08})`;
+        g.fillRect(0, y, s, 3);
       }
-      for (let i = 0; i < 1800; i++) {
+      // Fine desert pebbles, dust speckles & sunlit sand highlights
+      for (let i = 0; i < 6500; i++) {
         const x = hash2(i, 1) * s;
         const y = hash2(i, 2) * s;
-        const r = 1 + hash2(i, 3) * 2.5;
-        g.fillStyle = hash2(i, 4) > 0.5
-          ? (isDepot ? 'rgba(28,32,30,0.32)' : 'rgba(105,74,36,0.28)')
-          : (isDepot ? 'rgba(135,144,138,0.2)' : 'rgba(244,220,178,0.26)');
+        const r = 1 + hash2(i, 3) * 2.8;
+        g.fillStyle = hash2(i, 4) > 0.52
+          ? (isDepot ? 'rgba(22,26,24,0.34)' : 'rgba(96,66,30,0.26)')
+          : (isDepot ? 'rgba(145,152,148,0.22)' : 'rgba(250,232,196,0.28)');
         g.fillRect(x, y, r, r);
       }
-    }, 28, 20);
+    }, 84, 64);
 
-    const wallTex = makeCanvasTexture(256, (g, s) => {
-      g.fillStyle = isDepot ? '#5c6461' : '#bea37c';
+    const groundBump = makeCanvasTexture(256, (g, s) => {
+      g.fillStyle = '#808080';
       g.fillRect(0, 0, s, s);
-      const rows = 8, rh = s / rows;
-      g.strokeStyle = isDepot ? 'rgba(28,32,31,0.45)' : 'rgba(92,72,46,0.42)';
-      g.lineWidth = 2;
+      for (let y = 0; y < s; y += 2) {
+        const v = Math.round(128 + Math.sin(y * 0.28) * 38);
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(0, y, s, 2);
+      }
+      for (let i = 0; i < 2200; i++) {
+        const v = hash2(i, 9) > 0.5 ? 190 : 70;
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(hash2(i, 1) * s, hash2(i, 2) * s, 2, 2);
+      }
+    }, 84, 64);
+
+    const wallTex = makeCanvasTexture(512, (g, s) => {
+      g.fillStyle = isDepot ? '#565e5b' : '#c5aa82';
+      g.fillRect(0, 0, s, s);
+      const rows = 10, rh = s / rows;
+      // Individual weathered sandstone/concrete blocks with subtle tonal variation
+      for (let r = 0; r < rows; r++) {
+        const y = r * rh;
+        const off = (r % 2) * 48;
+        for (let x = -48; x < s; x += 96) {
+          const shade = (hash2(r * 13 + x, 2) - 0.5) * 22;
+          const baseR = (isDepot ? 86 : 196) + shade;
+          const baseG = (isDepot ? 94 : 168) + shade;
+          const baseB = (isDepot ? 91 : 128) + shade;
+          g.fillStyle = `rgb(${Math.round(baseR)},${Math.round(baseG)},${Math.round(baseB)})`;
+          g.fillRect(x + off + 2, y + 2, 92, rh - 4);
+        }
+      }
+      // Deep recessed mortar lines
+      g.strokeStyle = isDepot ? 'rgba(20,24,23,0.62)' : 'rgba(78,58,34,0.55)';
+      g.lineWidth = 3;
       for (let r = 0; r < rows; r++) {
         const y = r * rh;
         g.beginPath(); g.moveTo(0, y); g.lineTo(s, y); g.stroke();
-        const off = (r % 2) * 32;
-        for (let x = off; x < s; x += 64) {
+        const off = (r % 2) * 48;
+        for (let x = off; x < s; x += 96) {
           g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + rh); g.stroke();
         }
       }
+      // Weathering speckles & dusty ground grime
+      for (let i = 0; i < 2400; i++) {
+        g.fillStyle = hash2(i, 6) > 0.5 ? 'rgba(255,245,225,0.09)' : 'rgba(30,22,12,0.12)';
+        g.fillRect(hash2(i, 7) * s, hash2(i, 8) * s, 3, 3);
+      }
       const grad = g.createLinearGradient(0, s * 0.65, 0, s);
-      grad.addColorStop(0, 'rgba(18,16,12,0)');
-      grad.addColorStop(1, 'rgba(18,16,12,0.48)');
+      grad.addColorStop(0, 'rgba(22,18,12,0)');
+      grad.addColorStop(1, 'rgba(22,18,12,0.52)');
       g.fillStyle = grad;
       g.fillRect(0, s * 0.65, s, s * 0.35);
-    }, 2, 1);
+    }, 3, 1);
 
-    const houseTex = makeCanvasTexture(256, (g, s) => {
-      g.fillStyle = isDepot ? '#4e5859' : '#d1ba95';
+    const wallBump = makeCanvasTexture(256, (g, s) => {
+      g.fillStyle = '#d4d4d4';
       g.fillRect(0, 0, s, s);
-      // Horizontal floor molding
-      g.fillStyle = isDepot ? '#333b3c' : '#a88f68';
-      g.fillRect(0, s * 0.48, s, 8);
-      // Recessed tactical windows with shutters/frames
-      const winPositions = [
-        [34, 42], [110, 42], [186, 42],
-        [34, 152], [186, 152]
-      ];
-      for (const [wx, wy] of winPositions) {
-        g.fillStyle = '#1b2428';
-        g.fillRect(wx, wy, 38, 48);
-        g.strokeStyle = isDepot ? '#788486' : '#7a5d3b';
-        g.lineWidth = 4;
-        g.strokeRect(wx, wy, 38, 48);
-        g.fillStyle = 'rgba(255,220,160,0.14)';
-        g.fillRect(wx + 4, wy + 4, 14, 18);
+      const rows = 10, rh = s / rows;
+      g.strokeStyle = '#303030';
+      g.lineWidth = 3;
+      for (let r = 0; r < rows; r++) {
+        const y = r * rh;
+        g.beginPath(); g.moveTo(0, y); g.lineTo(s, y); g.stroke();
+        const off = (r % 2) * 24;
+        for (let x = off; x < s; x += 48) {
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + rh); g.stroke();
+        }
       }
-      // Doorway at bottom center
-      g.fillStyle = '#2d2116';
-      g.fillRect(104, 156, 48, 100);
-      g.strokeStyle = '#6c4f31';
-      g.lineWidth = 4;
-      g.strokeRect(104, 156, 48, 100);
-      // Grime base
-      const grad = g.createLinearGradient(0, s * 0.78, 0, s);
-      grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(1, 'rgba(0,0,0,0.38)');
-      g.fillStyle = grad;
-      g.fillRect(0, s * 0.78, s, s * 0.22);
-    }, 1, 1);
+    }, 3, 1);
 
-    const crateTex = makeCanvasTexture(256, (g, s) => {
+    const houseTex = wallTex;
+
+    const crateTex = makeCanvasTexture(512, (g, s) => {
       if (isDepot) {
-        g.fillStyle = '#33594a';
+        g.fillStyle = '#2d5547';
         g.fillRect(0, 0, s, s);
-        for (let x = 0; x < s; x += 16) {
-          g.fillStyle = 'rgba(0,0,0,0.24)'; g.fillRect(x, 0, 5, s);
-          g.fillStyle = 'rgba(255,255,255,0.11)'; g.fillRect(x + 5, 0, 3, s);
+        for (let x = 0; x < s; x += 28) {
+          g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(x, 0, 9, s);
+          g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 9, 0, 5, s);
         }
-        g.strokeStyle = '#20382e'; g.lineWidth = 12; g.strokeRect(6, 6, s - 12, s - 12);
+        g.strokeStyle = '#193028'; g.lineWidth = 22; g.strokeRect(11, 11, s - 22, s - 22);
       } else {
-        g.fillStyle = '#8d6238';
+        g.fillStyle = '#8b6036';
         g.fillRect(0, 0, s, s);
-        for (let y = 0; y < s; y += 32) {
-          g.fillStyle = y % 64 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
-          g.fillRect(0, y, s, 32);
-          g.fillStyle = 'rgba(40,22,8,0.45)'; g.fillRect(0, y, s, 2);
+        for (let y = 0; y < s; y += 64) {
+          g.fillStyle = y % 128 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
+          g.fillRect(0, y, s, 64);
+          g.fillStyle = 'rgba(32,18,6,0.55)'; g.fillRect(0, y, s, 4);
         }
-        g.strokeStyle = '#4e3319'; g.lineWidth = 14; g.strokeRect(7, 7, s - 14, s - 14);
-        g.lineWidth = 10;
-        g.beginPath(); g.moveTo(14, 14); g.lineTo(s - 14, s - 14); g.moveTo(s - 14, 14); g.lineTo(14, s - 14); g.stroke();
+        g.strokeStyle = '#472d15'; g.lineWidth = 26; g.strokeRect(13, 13, s - 26, s - 26);
+        g.lineWidth = 18;
+        g.beginPath(); g.moveTo(26, 26); g.lineTo(s - 26, s - 26); g.moveTo(s - 26, 26); g.lineTo(26, s - 26); g.stroke();
+        g.fillStyle = 'rgba(255, 224, 130, 0.72)';
+        g.font = '900 34px monospace';
+        g.textAlign = 'center';
+        g.fillText('DELTA-NAWAF', s / 2, s / 2 + 12);
       }
     }, 1, 1);
 
-    const platformTex = makeCanvasTexture(256, (g, s) => {
-      g.fillStyle = '#535a56';
+    const platformTex = makeCanvasTexture(512, (g, s) => {
+      g.fillStyle = '#5a605b';
       g.fillRect(0, 0, s, s);
-      g.strokeStyle = 'rgba(255,200,60,0.5)';
-      g.lineWidth = 8;
-      g.strokeRect(6, 6, s - 12, s - 12);
-      g.strokeStyle = 'rgba(255,255,255,0.08)';
-      g.lineWidth = 2;
-      for (let i = 32; i < s; i += 32) {
+      for (let i = 0; i < 3200; i++) {
+        g.fillStyle = hash2(i, 11) > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(18,20,18,0.12)';
+        g.fillRect(hash2(i, 12) * s, hash2(i, 13) * s, 3, 3);
+      }
+      g.strokeStyle = 'rgba(235,190,65,0.45)';
+      g.lineWidth = 12;
+      g.strokeRect(8, 8, s - 16, s - 16);
+      g.strokeStyle = 'rgba(22,25,24,0.35)';
+      g.lineWidth = 3;
+      for (let i = 64; i < s; i += 64) {
         g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.stroke();
         g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
       }
-    }, 2, 2);
+    }, 3, 3);
 
-    const trenchTex = makeCanvasTexture(128, (g, s) => {
-      g.fillStyle = '#5d4732';
+    const trenchTex = makeCanvasTexture(256, (g, s) => {
+      g.fillStyle = '#58422d';
       g.fillRect(0, 0, s, s);
-      for (let y = 0; y < s; y += 16) {
-        g.fillStyle = y % 32 === 0 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.05)';
-        g.fillRect(0, y, s, 14);
+      for (let y = 0; y < s; y += 28) {
+        g.fillStyle = y % 56 === 0 ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.06)';
+        g.fillRect(0, y, s, 24);
       }
     }, 4, 2);
 
-    const rockTex = makeCanvasTexture(128, (g, s) => {
-      g.fillStyle = isDepot ? '#626663' : '#a18664';
+    const rockTex = makeCanvasTexture(256, (g, s) => {
+      g.fillStyle = isDepot ? '#5c615e' : '#9c805d';
       g.fillRect(0, 0, s, s);
-      for (let i = 0; i < 600; i++) {
-        g.fillStyle = hash2(i, 7) > 0.5 ? 'rgba(40,34,26,0.28)' : 'rgba(235,215,185,0.22)';
-        g.fillRect(hash2(i, 5) * s, hash2(i, 6) * s, 4, 3);
+      for (let i = 0; i < 1600; i++) {
+        g.fillStyle = hash2(i, 7) > 0.5 ? 'rgba(36,28,20,0.32)' : 'rgba(238,218,188,0.24)';
+        g.fillRect(hash2(i, 5) * s, hash2(i, 6) * s, 5, 3);
       }
     }, 2, 2);
 
-    return { groundTex, wallTex, houseTex, crateTex, platformTex, trenchTex, rockTex };
+    return { groundTex, groundBump, wallTex, wallBump, houseTex, crateTex, platformTex, trenchTex, rockTex };
   }
 
   function initRenderer() {
@@ -285,11 +331,12 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 1.08;
     document.getElementById('canvas-host').appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 6800);
+    // 12,000 far plane so 20x sniper scope renders distant hills & towers razor-sharp across the 8000x6000 world!
+    camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 12000);
     scene.add(camera);
 
     buildAll6WeaponViewmodels();
@@ -302,22 +349,42 @@
     });
   }
 
-  function addGlovedHands(parent, sleeveMat, gloveMat, leftPos, rightPos) {
-    const rHand = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.16), gloveMat);
-    rHand.position.set(rightPos[0], rightPos[1], rightPos[2]);
-    parent.add(rHand);
-    const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.42, 8), sleeveMat);
-    rArm.rotation.x = Math.PI / 2.4;
-    rArm.position.set(rightPos[0] + 0.04, rightPos[1] - 0.1, rightPos[2] + 0.24);
+  // Smooth Contoured Spec-Ops Tactical Gloved Hands & Camo Sleeves (Zero Blocky Cubes!)
+  function addGlovedHands(parent, sleeveMat, gloveMat, knuckleMat, leftPos, rightPos) {
+    // Right trigger hand + contoured forearm sleeve
+    const rPalm = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), gloveMat);
+    rPalm.scale.set(0.95, 0.92, 1.35);
+    rPalm.position.set(rightPos[0], rightPos[1], rightPos[2]);
+    parent.add(rPalm);
+    const rKnuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.08, 10), knuckleMat);
+    rKnuckle.rotation.z = Math.PI / 2;
+    rKnuckle.position.set(rightPos[0], rightPos[1] + 0.025, rightPos[2] - 0.02);
+    parent.add(rKnuckle);
+    const rCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.056, 0.09, 12), gloveMat);
+    rCuff.rotation.x = Math.PI / 2.35;
+    rCuff.position.set(rightPos[0] + 0.015, rightPos[1] - 0.03, rightPos[2] + 0.085);
+    parent.add(rCuff);
+    const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.068, 0.44, 12), sleeveMat);
+    rArm.rotation.x = Math.PI / 2.35;
+    rArm.position.set(rightPos[0] + 0.045, rightPos[1] - 0.11, rightPos[2] + 0.28);
     parent.add(rArm);
 
     if (leftPos) {
-      const lHand = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.15), gloveMat);
-      lHand.position.set(leftPos[0], leftPos[1], leftPos[2]);
-      parent.add(lHand);
-      const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.062, 0.46, 8), sleeveMat);
-      lArm.rotation.set(Math.PI / 2.2, 0.35, -0.35);
-      lArm.position.set(leftPos[0] - 0.16, leftPos[1] - 0.12, leftPos[2] + 0.22);
+      const lPalm = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), gloveMat);
+      lPalm.scale.set(1.05, 0.85, 1.3);
+      lPalm.position.set(leftPos[0], leftPos[1], leftPos[2]);
+      parent.add(lPalm);
+      const lThumb = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.020, 0.07, 8), gloveMat);
+      lThumb.rotation.z = -0.8;
+      lThumb.position.set(leftPos[0] + 0.035, leftPos[1] + 0.03, leftPos[2] - 0.02);
+      parent.add(lThumb);
+      const lCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.10, 12), gloveMat);
+      lCuff.rotation.set(Math.PI / 2.15, 0.24, -0.26);
+      lCuff.position.set(leftPos[0] - 0.03, leftPos[1] - 0.025, leftPos[2] + 0.07);
+      parent.add(lCuff);
+      const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.064, 0.50, 12), sleeveMat);
+      lArm.rotation.set(Math.PI / 2.15, 0.24, -0.26);
+      lArm.position.set(leftPos[0] - 0.11, leftPos[1] - 0.085, leftPos[2] + 0.24);
       parent.add(lArm);
     }
   }
@@ -336,81 +403,103 @@
     weaponRig = new THREE.Group();
     camera.add(weaponRig);
 
-    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x262b2d, metalness: 0.78, roughness: 0.30 });
-    const darkPoly = new THREE.MeshStandardMaterial({ color: 0x1a1e1d, metalness: 0.22, roughness: 0.75 });
-    const tanStock = new THREE.MeshStandardMaterial({ color: 0x867452, metalness: 0.12, roughness: 0.72 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6f4324, roughness: 0.78 });
-    const steelBlade = new THREE.MeshStandardMaterial({ color: 0xe1ecf2, metalness: 0.94, roughness: 0.16 });
-    const lensMat = new THREE.MeshStandardMaterial({ color: 0x1d68b5, metalness: 0.95, roughness: 0.08 });
+    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x22272a, metalness: 0.84, roughness: 0.24 });
+    const matteSteel = new THREE.MeshStandardMaterial({ color: 0x353c40, metalness: 0.78, roughness: 0.34 });
+    const darkPoly = new THREE.MeshStandardMaterial({ color: 0x181c1b, metalness: 0.24, roughness: 0.68 });
+    const tanStock = new THREE.MeshStandardMaterial({ color: 0x8e7b56, metalness: 0.14, roughness: 0.64 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b3e1f, roughness: 0.72 });
+    const steelBlade = new THREE.MeshStandardMaterial({ color: 0xe6eff5, metalness: 0.96, roughness: 0.14 });
+    const lensMat = new THREE.MeshStandardMaterial({ color: 0x1574d4, emissive: 0x0a2c54, emissiveIntensity: 0.45, metalness: 0.95, roughness: 0.06 });
     const redGlow = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
     const greenGlow = new THREE.MeshBasicMaterial({ color: 0x69f0ae });
-    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x5c533c, roughness: 0.88 });
-    const gloveMat = new THREE.MeshStandardMaterial({ color: 0x242724, roughness: 0.8 });
+    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x57523b, roughness: 0.86 });
+    const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1f2220, roughness: 0.74 });
+    const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x343836, metalness: 0.35, roughness: 0.50 });
 
-    // 1. M4A1 Tactical Assault Rifle
+    // 1. M4A1 Tactical Assault Rifle (Detailed Cylindrical Barrel, Quad-Rail, Holographic Sight, Contoured Grip)
     const assault = new THREE.Group();
-    addPart(assault, new THREE.BoxGeometry(0.11, 0.13, 0.56), gunMetal, 0, 0.02, -0.05);
-    addPart(assault, new THREE.BoxGeometry(0.09, 0.11, 0.42), tanStock, 0, 0.01, -0.52);
-    addPart(assault, new THREE.CylinderGeometry(0.02, 0.024, 0.46, 10), gunMetal, 0, 0.03, -0.92, Math.PI / 2);
-    addPart(assault, new THREE.BoxGeometry(0.06, 0.24, 0.10), darkPoly, 0, -0.14, -0.18, 0.22);
-    addPart(assault, new THREE.BoxGeometry(0.075, 0.075, 0.14), darkPoly, 0, 0.125, -0.04);
-    addPart(assault, new THREE.CircleGeometry(0.01, 8), redGlow, 0, 0.125, 0.035);
-    addGlovedHands(assault, sleeveMat, gloveMat, [-0.04, -0.07, -0.44], [0.02, -0.11, 0.16]);
+    addPart(assault, new THREE.CylinderGeometry(0.056, 0.062, 0.56, 12), gunMetal, 0, 0.02, -0.05, Math.PI / 2);
+    addPart(assault, new THREE.CylinderGeometry(0.048, 0.052, 0.44, 12), tanStock, 0, 0.02, -0.52, Math.PI / 2); // Handguard
+    addPart(assault, new THREE.CylinderGeometry(0.018, 0.022, 0.52, 12), gunMetal, 0, 0.025, -0.94, Math.PI / 2); // Barrel
+    addPart(assault, new THREE.CylinderGeometry(0.025, 0.022, 0.11, 10), matteSteel, 0, 0.025, -1.22, Math.PI / 2); // Flash hider
+    addPart(assault, new THREE.BoxGeometry(0.052, 0.24, 0.095), darkPoly, 0, -0.14, -0.18, 0.24); // Curved mag
+    // Holographic EOTech-style sight hood + glowing reticle dot
+    addPart(assault, new THREE.TorusGeometry(0.044, 0.009, 8, 16), darkPoly, 0, 0.115, -0.04);
+    addPart(assault, new THREE.BoxGeometry(0.072, 0.026, 0.14), matteSteel, 0, 0.076, -0.04);
+    addPart(assault, new THREE.CircleGeometry(0.008, 10), redGlow, 0, 0.115, -0.04);
+    addGlovedHands(assault, sleeveMat, gloveMat, knuckleMat, [-0.04, -0.065, -0.44], [0.015, -0.105, 0.16]);
     assault.position.set(0.30, -0.33, -0.66);
     weaponRig.add(assault);
     weaponMeshes.assault = assault;
 
-    // 2. M24 Tactical Sniper Rifle
+    // 2. M24 Long-Range Tactical Sniper Rifle (Sniper-Game Grade: Multi-Ring Scope, Fluted Barrel, Muzzle Brake, Bolt, Bipod!)
     const sniper = new THREE.Group();
-    addPart(sniper, new THREE.BoxGeometry(0.11, 0.14, 0.95), tanStock, 0, -0.04, 0.12);
-    addPart(sniper, new THREE.BoxGeometry(0.1, 0.11, 0.45), gunMetal, 0, 0.03, -0.05);
-    addPart(sniper, new THREE.CylinderGeometry(0.022, 0.028, 1.15, 10), gunMetal, 0, 0.04, -0.78, Math.PI / 2);
-    addPart(sniper, new THREE.CylinderGeometry(0.035, 0.035, 0.28, 10), darkPoly, 0, 0.04, -1.42, Math.PI / 2);
-    addPart(sniper, new THREE.CylinderGeometry(0.042, 0.036, 0.48, 12), gunMetal, 0, 0.135, -0.08, Math.PI / 2);
-    addPart(sniper, new THREE.CircleGeometry(0.034, 12), lensMat, 0, 0.135, 0.165);
-    addGlovedHands(sniper, sleeveMat, gloveMat, [-0.04, -0.09, -0.46], [0.02, -0.11, 0.16]);
-    sniper.position.set(0.32, -0.34, -0.68);
+    // Contoured ergonomic tan sniper chassis & cheek rest
+    addPart(sniper, new THREE.CylinderGeometry(0.052, 0.065, 0.96, 12), tanStock, 0, -0.035, 0.08, Math.PI / 2);
+    addPart(sniper, new THREE.CylinderGeometry(0.048, 0.054, 0.48, 12), gunMetal, 0, 0.028, -0.06, Math.PI / 2); // Action receiver
+    // Precision bolt handle + spherical knob on right side
+    addPart(sniper, new THREE.CylinderGeometry(0.010, 0.010, 0.09, 8), matteSteel, 0.06, 0.03, 0.04, 0, 0, Math.PI / 2.4);
+    addPart(sniper, new THREE.SphereGeometry(0.020, 10, 8), darkPoly, 0.10, 0.01, 0.04);
+    // Long fluted sniper barrel + heavy tactical muzzle brake
+    addPart(sniper, new THREE.CylinderGeometry(0.019, 0.026, 1.24, 14), gunMetal, 0, 0.038, -0.84, Math.PI / 2);
+    addPart(sniper, new THREE.CylinderGeometry(0.034, 0.032, 0.24, 12), matteSteel, 0, 0.038, -1.52, Math.PI / 2);
+    // Folded twin bipod legs under forend
+    addPart(sniper, new THREE.CylinderGeometry(0.011, 0.011, 0.34, 8), darkPoly, -0.042, -0.05, -0.78, Math.PI / 2);
+    addPart(sniper, new THREE.CylinderGeometry(0.011, 0.011, 0.34, 8), darkPoly, 0.042, -0.05, -0.78, Math.PI / 2);
+    // High-Magnification Telescopic Military Sniper Scope (scope rings, tube, turrets, flared objective & sapphire lens!)
+    addPart(sniper, new THREE.CylinderGeometry(0.030, 0.030, 0.56, 16), gunMetal, 0, 0.132, -0.10, Math.PI / 2); // Scope body
+    addPart(sniper, new THREE.CylinderGeometry(0.046, 0.032, 0.18, 16), gunMetal, 0, 0.132, -0.44, Math.PI / 2); // Objective bell
+    addPart(sniper, new THREE.CylinderGeometry(0.038, 0.032, 0.12, 16), darkPoly, 0, 0.132, 0.20, Math.PI / 2); // Eyepiece
+    addPart(sniper, new THREE.CylinderGeometry(0.016, 0.016, 0.035, 10), matteSteel, 0, 0.172, -0.08); // Elevation turret
+    addPart(sniper, new THREE.CylinderGeometry(0.015, 0.015, 0.035, 10), matteSteel, 0.040, 0.132, -0.08, 0, 0, Math.PI / 2); // Windage turret
+    addPart(sniper, new THREE.CylinderGeometry(0.036, 0.036, 0.025, 12), matteSteel, 0, 0.132, 0.02, Math.PI / 2); // Rear ring
+    addPart(sniper, new THREE.CylinderGeometry(0.036, 0.036, 0.025, 12), matteSteel, 0, 0.132, -0.22, Math.PI / 2); // Front ring
+    addPart(sniper, new THREE.CircleGeometry(0.033, 16), lensMat, 0, 0.132, 0.262); // Glowing anti-reflective lens
+    addGlovedHands(sniper, sleeveMat, gloveMat, knuckleMat, [-0.04, -0.08, -0.46], [0.015, -0.105, 0.16]);
+    sniper.position.set(0.31, -0.33, -0.68);
     weaponRig.add(sniper);
     weaponMeshes.sniper = sniper;
 
-    // 3. MP5 Tactical SMG
+    // 3. MP5 Tactical Suppressed SMG
     const smg = new THREE.Group();
-    addPart(smg, new THREE.BoxGeometry(0.09, 0.11, 0.42), darkPoly, 0, 0.02, -0.08);
-    addPart(smg, new THREE.CylinderGeometry(0.03, 0.03, 0.34, 10), gunMetal, 0, 0.02, -0.44, Math.PI / 2);
-    addPart(smg, new THREE.BoxGeometry(0.045, 0.26, 0.065), gunMetal, 0, -0.15, -0.22, 0.26);
-    addGlovedHands(smg, sleeveMat, gloveMat, [-0.04, -0.07, -0.30], [0.02, -0.10, 0.12]);
+    addPart(smg, new THREE.CylinderGeometry(0.044, 0.048, 0.44, 12), darkPoly, 0, 0.02, -0.08, Math.PI / 2);
+    addPart(smg, new THREE.CylinderGeometry(0.028, 0.028, 0.38, 12), gunMetal, 0, 0.02, -0.46, Math.PI / 2); // Suppressor
+    addPart(smg, new THREE.BoxGeometry(0.042, 0.26, 0.062), gunMetal, 0, -0.15, -0.22, 0.26);
+    addPart(smg, new THREE.TorusGeometry(0.032, 0.007, 8, 14), matteSteel, 0, 0.085, -0.08);
+    addGlovedHands(smg, sleeveMat, gloveMat, knuckleMat, [-0.04, -0.065, -0.30], [0.015, -0.095, 0.12]);
     smg.position.set(0.28, -0.31, -0.60);
     weaponRig.add(smg);
     weaponMeshes.smg = smg;
 
     // 4. M870 Tactical Shotgun
     const shotgun = new THREE.Group();
-    addPart(shotgun, new THREE.BoxGeometry(0.11, 0.13, 0.50), gunMetal, 0, 0.01, -0.04);
-    addPart(shotgun, new THREE.CylinderGeometry(0.028, 0.028, 0.92, 10), gunMetal, 0, 0.055, -0.68, Math.PI / 2);
-    addPart(shotgun, new THREE.CylinderGeometry(0.024, 0.024, 0.80, 10), darkPoly, 0, -0.005, -0.62, Math.PI / 2);
-    addPart(shotgun, new THREE.BoxGeometry(0.10, 0.09, 0.28), woodMat, 0, -0.02, -0.52);
-    addGlovedHands(shotgun, sleeveMat, gloveMat, [-0.03, -0.08, -0.52], [0.02, -0.11, 0.16]);
+    addPart(shotgun, new THREE.CylinderGeometry(0.054, 0.058, 0.50, 12), gunMetal, 0, 0.01, -0.04, Math.PI / 2);
+    addPart(shotgun, new THREE.CylinderGeometry(0.026, 0.026, 0.94, 12), gunMetal, 0, 0.052, -0.68, Math.PI / 2);
+    addPart(shotgun, new THREE.CylinderGeometry(0.022, 0.022, 0.82, 12), darkPoly, 0, -0.006, -0.62, Math.PI / 2);
+    addPart(shotgun, new THREE.CylinderGeometry(0.048, 0.048, 0.30, 12), woodMat, 0, -0.015, -0.52, Math.PI / 2); // Contoured wood pump
+    addGlovedHands(shotgun, sleeveMat, gloveMat, knuckleMat, [-0.03, -0.075, -0.52], [0.015, -0.105, 0.16]);
     shotgun.position.set(0.31, -0.34, -0.66);
     weaponRig.add(shotgun);
     weaponMeshes.shotgun = shotgun;
 
     // 5. M9 Tactical Pistol
     const pistol = new THREE.Group();
-    addPart(pistol, new THREE.BoxGeometry(0.075, 0.085, 0.42), gunMetal, 0, 0.04, -0.08);
-    addPart(pistol, new THREE.BoxGeometry(0.068, 0.19, 0.11), darkPoly, 0, -0.08, 0.06, 0.22);
-    addPart(pistol, new THREE.BoxGeometry(0.012, 0.014, 0.012), greenGlow, -0.02, 0.09, 0.11);
-    addPart(pistol, new THREE.BoxGeometry(0.012, 0.014, 0.012), greenGlow, 0.02, 0.09, 0.11);
-    addGlovedHands(pistol, sleeveMat, gloveMat, null, [0.0, -0.10, 0.09]);
+    addPart(pistol, new THREE.BoxGeometry(0.068, 0.078, 0.42), gunMetal, 0, 0.04, -0.08);
+    addPart(pistol, new THREE.CylinderGeometry(0.018, 0.018, 0.12, 10), matteSteel, 0, 0.045, -0.31, Math.PI / 2);
+    addPart(pistol, new THREE.BoxGeometry(0.060, 0.18, 0.10), darkPoly, 0, -0.08, 0.06, 0.22);
+    addPart(pistol, new THREE.SphereGeometry(0.008, 8, 8), greenGlow, -0.02, 0.086, 0.11);
+    addPart(pistol, new THREE.SphereGeometry(0.008, 8, 8), greenGlow, 0.02, 0.086, 0.11);
+    addGlovedHands(pistol, sleeveMat, gloveMat, knuckleMat, null, [0.0, -0.095, 0.09]);
     pistol.position.set(0.27, -0.30, -0.62);
     weaponRig.add(pistol);
     weaponMeshes.pistol = pistol;
 
-    // 6. Combat Knife
+    // 6. Tactical Combat Knife
     const knife = new THREE.Group();
-    addPart(knife, new THREE.CylinderGeometry(0.025, 0.028, 0.22, 8), darkPoly, 0, -0.04, 0.12, Math.PI / 2.2);
-    addPart(knife, new THREE.BoxGeometry(0.09, 0.025, 0.025), gunMetal, 0, 0, 0.01);
-    addPart(knife, new THREE.BoxGeometry(0.012, 0.058, 0.38), steelBlade, 0, 0.01, -0.19);
-    addGlovedHands(knife, sleeveMat, gloveMat, null, [0.0, -0.06, 0.14]);
+    addPart(knife, new THREE.CylinderGeometry(0.024, 0.028, 0.22, 10), darkPoly, 0, -0.04, 0.12, Math.PI / 2.2);
+    addPart(knife, new THREE.BoxGeometry(0.085, 0.022, 0.022), gunMetal, 0, 0, 0.01);
+    addPart(knife, new THREE.ConeGeometry(0.032, 0.38, 4), steelBlade, 0, 0.01, -0.19, -Math.PI / 2);
+    addGlovedHands(knife, sleeveMat, gloveMat, knuckleMat, null, [0.0, -0.06, 0.14]);
     knife.position.set(0.32, -0.28, -0.58);
     knife.rotation.set(0.15, 0.25, -0.2);
     weaponRig.add(knife);
@@ -474,53 +563,53 @@
 
     const fogColor = isDepot ? 0x6f808a : 0xe4c595;
     scene.background = new THREE.Color(fogColor);
-    // Soft long-range atmospheric haze so 20x sniper zoom sees crisply across the entire 4400x3400 open world!
-    scene.fog = new THREE.FogExp2(fogColor, isDepot ? 0.00028 : 0.00022);
+    // Crystal-clear long-range sniper visibility across the massive 8000x6000 open world!
+    scene.fog = new THREE.FogExp2(fogColor, isDepot ? 0.00016 : 0.00011);
 
     // Realistic Atmospheric Sky Dome
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(isDepot ? 0x2c4257 : 0x1a5ca8) },
-        midColor: { value: new THREE.Color(isDepot ? 0x6c7f8c : 0xa9cce0) },
-        bottomColor: { value: new THREE.Color(isDepot ? 0x8a979e : 0xf0cfa0) }
+        topColor: { value: new THREE.Color(isDepot ? 0x263b4f : 0x15529c) },
+        midColor: { value: new THREE.Color(isDepot ? 0x687c8a : 0x9ec6df) },
+        bottomColor: { value: new THREE.Color(isDepot ? 0x8a979e : 0xf2d1a0) }
       },
       vertexShader: `varying vec3 vWP; void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vWP=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }`,
       fragmentShader: `uniform vec3 topColor,midColor,bottomColor; varying vec3 vWP; void main(){ float h=normalize(vWP).y; vec3 c=mix(bottomColor,midColor,smoothstep(-0.04,0.20,h)); c=mix(c,topColor,smoothstep(0.16,0.72,h)); gl_FragColor=vec4(c,1.0); }`
     });
-    scene.add(new THREE.Mesh(new THREE.SphereGeometry(6000, 28, 18), skyMat));
+    scene.add(new THREE.Mesh(new THREE.SphereGeometry(10500, 32, 20), skyMat));
 
-    scene.add(new THREE.HemisphereLight(isDepot ? 0xb8cede : 0xfff4dd, isDepot ? 0x353b38 : 0x8a6940, isDepot ? 0.90 : 0.98));
+    scene.add(new THREE.HemisphereLight(isDepot ? 0xb8cede : 0xfff5e0, isDepot ? 0x353b38 : 0x8a6940, isDepot ? 0.90 : 1.00));
 
-    sunLight = new THREE.DirectionalLight(isDepot ? 0xdbe6f0 : 0xfff0c8, isDepot ? 1.18 : 1.52);
-    sunLight.position.set(map.width * 0.5 + 1100, 1150, map.height * 0.5 - 920);
+    sunLight = new THREE.DirectionalLight(isDepot ? 0xdbe6f0 : 0xfff0c8, isDepot ? 1.22 : 1.58);
+    sunLight.position.set(map.width * 0.5 + 1600, 1550, map.height * 0.5 - 1250);
     sunLight.target.position.set(map.width * 0.5, 0, map.height * 0.5);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 200;
-    sunLight.shadow.camera.far = 4200;
-    const d = 1750;
+    sunLight.shadow.camera.far = 5600;
+    const d = 2200;
     sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0007;
+    sunLight.shadow.bias = -0.0006;
     scene.add(sunLight);
     scene.add(sunLight.target);
 
     if (!isDepot) {
       const sunDisc = new THREE.Mesh(
-        new THREE.SphereGeometry(125, 18, 18),
+        new THREE.SphereGeometry(210, 18, 18),
         new THREE.MeshBasicMaterial({ color: 0xfff8dc, fog: false })
       );
-      sunDisc.position.set(map.width * 0.5 + 2800, 1750, map.height * 0.5 - 2200);
+      sunDisc.position.set(map.width * 0.5 + 4800, 2600, map.height * 0.5 - 3800);
       scene.add(sunDisc);
     }
 
     const tex = buildTextures(isDepot);
 
-    // Huge Sculpted 3D Open-World Terrain Mesh (4400x3400 playable + rolling outer desert ridges!)
-    const terrainGeo = new THREE.PlaneGeometry(map.width + 1800, map.height + 1800, 136, 108);
+    // Massive Sculpted 3D Open-World Terrain Mesh (8000x6000 playable + rolling outer desert ridges!)
+    const terrainGeo = new THREE.PlaneGeometry(map.width + 2400, map.height + 2400, 160, 120);
     terrainGeo.rotateX(-Math.PI / 2);
     const pos = terrainGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
@@ -554,62 +643,86 @@
       const outZ = Math.max(0, -wz, wz - map.height);
       const outDist = Math.hypot(outX, outZ);
       if (outDist > 0) {
-        wy += (outDist * 0.22) + Math.sin(wx * 0.005) * Math.cos(wz * 0.005) * (28 + outDist * 0.09);
+        wy += (outDist * 0.24) + Math.sin(wx * 0.004) * Math.cos(wz * 0.004) * (34 + outDist * 0.10);
       }
       pos.setY(i, wy);
 
       if (inTrench) {
         tmpCol.copy(colTrench);
       } else {
-        const hNorm = Math.max(0, Math.min(1, (wy + 16) / 78));
+        const hNorm = Math.max(0, Math.min(1, (wy + 18) / 86));
         tmpCol.copy(colLow).lerp(colMid, Math.min(1, hNorm * 1.25));
         if (hNorm > 0.52) tmpCol.lerp(colHigh, Math.min(1, (hNorm - 0.52) * 1.8));
         // Subtle natural desert scrub/oasis tint around outer hills
-        const scrub = hash2(Math.floor(wx * 0.015), Math.floor(wz * 0.015));
-        if (scrub > 0.84 && hNorm < 0.45) tmpCol.lerp(colOasis, 0.26);
+        const scrub = hash2(Math.floor(wx * 0.012), Math.floor(wz * 0.012));
+        if (scrub > 0.84 && hNorm < 0.48) tmpCol.lerp(colOasis, 0.26);
       }
       colors[i * 3] = tmpCol.r; colors[i * 3 + 1] = tmpCol.g; colors[i * 3 + 2] = tmpCol.b;
     }
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.computeVertexNormals();
 
-    tex.groundTex.repeat.set(48, 36);
+    tex.groundTex.repeat.set(96, 72);
+    if (tex.groundBump) tex.groundBump.repeat.set(96, 72);
     const terrainMesh = new THREE.Mesh(
       terrainGeo,
-      new THREE.MeshStandardMaterial({ map: tex.groundTex, vertexColors: true, roughness: 0.94, metalness: 0.02 })
+      new THREE.MeshStandardMaterial({
+        map: tex.groundTex,
+        bumpMap: tex.groundBump || null,
+        bumpScale: 2.2,
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.02
+      })
     );
     terrainMesh.receiveShadow = true;
     scene.add(terrainMesh);
 
-    // 360° Realistic Eroded Desert Mesas & Multi-Tiered Rocky Mountain Ridges (NO toy pyramids!)
+    // 360° Realistic Eroded Desert Mesas & Multi-Tiered Rocky Mountain Ridges framing the 8000x6000 open world!
     const mtnMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x525e66 : 0xb28a5c, roughness: 0.96, flatShading: true });
     const mtnDarkMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x414b52 : 0x916c44, roughness: 0.98, flatShading: true });
     const cx = map.width * 0.5, cz = map.height * 0.5;
-    for (let i = 0; i < 46; i++) {
-      const a = (i / 46) * Math.PI * 2;
-      const dist = 2850 + hash2(i, 21) * 1100;
-      const topR = 90 + hash2(i, 25) * 210;
-      const botR = topR + 220 + hash2(i, 22) * 340;
-      const mh = 180 + hash2(i, 23) * 320;
+    for (let i = 0; i < 54; i++) {
+      const a = (i / 54) * Math.PI * 2;
+      const dist = 5250 + hash2(i, 21) * 1850;
+      const topR = 140 + hash2(i, 25) * 260;
+      const botR = topR + 300 + hash2(i, 22) * 420;
+      const mh = 280 + hash2(i, 23) * 440;
       // Flat-topped eroded Arabian desert mesa / jebel ridge
       const mesa = new THREE.Mesh(
         new THREE.CylinderGeometry(topR, botR, mh, 7),
         i % 3 === 0 ? mtnDarkMat : mtnMat
       );
-      mesa.scale.set(1.0 + hash2(i, 26) * 0.9, 1.0, 0.65 + hash2(i, 27) * 0.6);
-      mesa.position.set(cx + Math.cos(a) * dist, mh * 0.42 - 35, cz + Math.sin(a) * dist);
+      mesa.scale.set(1.0 + hash2(i, 26) * 0.95, 1.0, 0.65 + hash2(i, 27) * 0.65);
+      mesa.position.set(cx + Math.cos(a) * dist, mh * 0.42 - 40, cz + Math.sin(a) * dist);
       mesa.rotation.y = hash2(i, 24) * Math.PI;
       scene.add(mesa);
     }
 
-    // Shared realistic architectural & organic nature materials
-    const wallMat = new THREE.MeshStandardMaterial({ map: tex.wallTex, roughness: 0.88 });
-    const houseMat = new THREE.MeshStandardMaterial({ map: tex.houseTex, roughness: 0.86 });
+    // Shared realistic PBR architectural & organic nature materials (with procedural bump maps!)
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: tex.wallTex,
+      bumpMap: tex.wallBump || null,
+      bumpScale: 1.8,
+      roughness: 0.86
+    });
+    const houseMat = new THREE.MeshStandardMaterial({
+      map: tex.houseTex,
+      bumpMap: tex.wallBump || null,
+      bumpScale: 1.4,
+      roughness: 0.85
+    });
     const roofMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x3b4447 : 0x9e845e, roughness: 0.90 });
     const ceilingMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x31383a : 0x7a6548, roughness: 0.94 });
-    const crateMat = new THREE.MeshStandardMaterial({ map: tex.crateTex, roughness: 0.78, metalness: isDepot ? 0.38 : 0.08 });
-    const platMat = new THREE.MeshStandardMaterial({ map: tex.platformTex, roughness: 0.72, metalness: 0.32 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x32393b, metalness: 0.68, roughness: 0.38 });
+    const crateMat = new THREE.MeshStandardMaterial({ map: tex.crateTex, roughness: 0.76, metalness: isDepot ? 0.38 : 0.08 });
+    const platMat = new THREE.MeshStandardMaterial({
+      map: tex.platformTex,
+      bumpMap: tex.wallBump || null,
+      bumpScale: 0.9,
+      roughness: 0.72,
+      metalness: 0.28
+    });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x32393b, metalness: 0.70, roughness: 0.36 });
     const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x9e8962, roughness: 0.94 });
     const trenchMat = new THREE.MeshStandardMaterial({ map: tex.trenchTex, roughness: 0.95 });
     const rockMat = new THREE.MeshStandardMaterial({ map: tex.rockTex, roughness: 0.94, flatShading: true });
@@ -812,21 +925,25 @@
           scene.add(cap);
         }
       } else if (obs.t === 'platform') {
-        // Walkable 2nd-floor building deck with interior ground concrete floor slab!
+        // Walkable multi-story building deck (supports Floor 2 and Floor 3+!)
         const deck = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 4, 7, obs.h + 4), platMat);
         deck.position.set(ox, gy + bz + h3d - 3.5, oz);
         deck.castShadow = true; deck.receiveShadow = true;
         scene.add(deck);
 
-        const groundSlab = new THREE.Mesh(new THREE.BoxGeometry(obs.w - 14, 2.5, obs.h - 14), roofMat);
-        groundSlab.position.set(ox, gy + 0.8, oz);
-        groundSlab.receiveShadow = true;
-        scene.add(groundSlab);
+        if (bz < 2) {
+          const groundSlab = new THREE.Mesh(new THREE.BoxGeometry(obs.w - 14, 2.5, obs.h - 14), roofMat);
+          groundSlab.position.set(ox, gy + 0.8, oz);
+          groundSlab.receiveShadow = true;
+          scene.add(groundSlab);
+        }
 
         const pCorners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+        const colH = bz < 2 ? (h3d + 12) : h3d;
+        const colY = bz < 2 ? (gy + (h3d - 12) * 0.5) : (gy + bz + h3d * 0.5);
         for (const [cxS, czS] of pCorners) {
-          const pil = new THREE.Mesh(new THREE.BoxGeometry(12, h3d + 12, 12), steelMat);
-          pil.position.set(ox + cxS * (obs.w * 0.5 - 9), gy + (h3d - 12) * 0.5, oz + czS * (obs.h * 0.5 - 9));
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(12, colH, 12), steelMat);
+          pil.position.set(ox + cxS * (obs.w * 0.5 - 9), colY, oz + czS * (obs.h * 0.5 - 9));
           pil.castShadow = true;
           scene.add(pil);
         }
@@ -1126,8 +1243,13 @@
     const squadMat = new THREE.MeshStandardMaterial({ color: squadHex, emissive: squadHex, emissiveIntensity: 0.25, roughness: 0.45 });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99c72, roughness: 0.72 });
     const helmetMat = new THREE.MeshStandardMaterial({ color: 0x363e31, roughness: 0.50, metalness: 0.16 });
-    const goggleMat = new THREE.MeshStandardMaterial({ color: 0xe68419, metalness: 0.88, roughness: 0.12 });
-    const maskMat = new THREE.MeshStandardMaterial({ color: 0x202420, roughness: 0.88 });
+    const goggleMat = new THREE.MeshStandardMaterial({ color: 0xe68419, metalness: 0.88, roughness: 0.14 });
+    const maskMat = new THREE.MeshStandardMaterial({ color: 0x1a1e1b, roughness: 0.92 });
+    const scleraMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.32 });
+    const irisMat = new THREE.MeshStandardMaterial({ color: 0x3b2616, roughness: 0.20, metalness: 0.08 });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x070707 });
+    const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const browMat = new THREE.MeshStandardMaterial({ color: 0x1e1610, roughness: 0.85 });
     const gunMat = new THREE.MeshStandardMaterial({ color: 0x1c2123, metalness: 0.80, roughness: 0.28 });
     const tanAccentMat = new THREE.MeshStandardMaterial({ color: 0x8d7a55, roughness: 0.72 });
 
@@ -1257,51 +1379,98 @@
     upper.add(buildArm(-1));
     upper.add(buildArm(1));
 
-    // Anatomical Neck + Sculpted Oval Head + Shemagh/Balaclava + Curved FAST Helmet + Curved Visor!
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.25, 3.2, 12), skinMat);
-    neck.position.set(0.2, 15.0, 0); upper.add(neck);
+    // Full-Face Spec-Ops Tactical Balaclava Ski Mask Showing Realistic Expressive Eyes Only!
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.45, 3.6, 12), maskMat);
+    neck.position.set(0.2, 14.9, 0); upper.add(neck);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(3.65, 18, 14), skinMat);
-    head.scale.set(1.04, 1.16, 0.95);
+    // Full sculpted oval head wrapped snugly in dark charcoal tactical balaclava fabric
+    const head = new THREE.Mesh(new THREE.SphereGeometry(3.68, 20, 16), maskMat);
+    head.scale.set(1.04, 1.17, 0.95);
     head.position.set(0.3, 18.6, 0); head.castShadow = true; upper.add(head);
 
-    // Lower-face tactical balaclava / mask hugging jawline organically
-    const mask = new THREE.Mesh(
-      new THREE.SphereGeometry(3.78, 16, 10, 0, Math.PI * 2, Math.PI * 0.50, Math.PI * 0.42),
+    // Subtle contoured nose-bridge cloth contour under the balaclava
+    const noseBridge = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.55, 8), maskMat);
+    noseBridge.rotation.z = -Math.PI * 0.42;
+    noseBridge.position.set(4.02, 18.15, 0); upper.add(noseBridge);
+
+    // Curved narrow eye-slit opening revealing warm skin strictly around the eyes!
+    const eyeSlit = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.76, 3.76, 1.72, 20, 1, true, Math.PI * 0.5 - 0.58, 1.16),
+      skinMat
+    );
+    eyeSlit.position.set(0.36, 19.12, 0); upper.add(eyeSlit);
+
+    // Stitched dark balaclava trim borders framing top & bottom of the eye-slit cleanly
+    const slitTrimTop = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.84, 3.84, 0.24, 18, 1, true, Math.PI * 0.5 - 0.60, 1.20),
       maskMat
     );
-    mask.scale.set(1.04, 1.15, 0.96);
-    mask.position.set(0.3, 18.6, 0); upper.add(mask);
+    slitTrimTop.position.set(0.36, 19.96, 0); upper.add(slitTrimTop);
+    const slitTrimBot = slitTrimTop.clone();
+    slitTrimBot.position.y = 18.28; upper.add(slitTrimBot);
+
+    // Realistic Focused Eyes inside the Balaclava Eye-Slit (Sclera + Dark Iris + Pupil + Specular Glint + Stern Eyebrows!)
+    for (const side of [-1, 1]) {
+      const ez = side * 1.16;
+      // Almond white sclera
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), scleraMat);
+      sclera.scale.set(0.55, 0.72, 1.08);
+      sclera.position.set(4.02, 19.06, ez); upper.add(sclera);
+
+      // Rich dark brown iris
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), irisMat);
+      iris.scale.set(0.54, 0.94, 0.94);
+      iris.position.set(4.24, 19.06, ez); upper.add(iris);
+
+      // Crisp black pupil
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), pupilMat);
+      pupil.position.set(4.36, 19.06, ez); upper.add(pupil);
+
+      // Lifelike tiny white catchlight specular gleam
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), glintMat);
+      glint.position.set(4.44, 19.16, ez - 0.09); upper.add(glint);
+
+      // Focused slightly-angled tactical eyebrow
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 1.24), browMat);
+      brow.position.set(4.12, 19.68, ez);
+      brow.rotation.x = side * 0.14;
+      upper.add(brow);
+    }
 
     // Curved Spec-Ops FAST Ballistic Helmet
     const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(4.25, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      new THREE.SphereGeometry(4.28, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.54),
       helmetMat
     );
     helmet.scale.set(1.08, 1.04, 1.02);
-    helmet.position.set(0.1, 19.3, 0); helmet.castShadow = true; upper.add(helmet);
+    helmet.position.set(0.1, 19.45, 0); helmet.castShadow = true; upper.add(helmet);
 
-    // Squad-color tactical helmet band & comms earcup headset
+    // Tactical comms earcup headset
     const earL = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 1.1, 12), vestMat);
     earL.rotation.x = Math.PI / 2;
     earL.position.set(-0.2, 18.9, -3.9); upper.add(earL);
     const earR = earL.clone(); earR.position.z = 3.9; upper.add(earR);
 
-    // Curved reflective amber ballistic goggles wrapping organically across +X face!
+    // Reflective amber ballistic goggles perched UP on the FAST helmet brow (eyes remain 100% clear & sharp!)
+    const goggleFrame = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.34, 4.38, 1.48, 18, 1, true, Math.PI * 0.5 - 0.62, 1.24),
+      vestMat
+    );
+    goggleFrame.position.set(0.32, 21.12, 0); upper.add(goggleFrame);
     const visor = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.92, 3.92, 1.85, 18, 1, true, Math.PI * 0.5 - 0.72, 1.44),
+      new THREE.CylinderGeometry(4.40, 4.42, 1.06, 18, 1, true, Math.PI * 0.5 - 0.54, 1.08),
       goggleMat
     );
-    visor.position.set(0.4, 19.2, 0); upper.add(visor);
+    visor.position.set(0.34, 21.12, 0); upper.add(visor);
 
-    // Sleek dual-tube NVG night-vision mount on helmet brow
-    const nvgBase = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 1.8, 10), bootMat);
+    // Sleek dual-tube NVG night-vision mount folded on top of helmet brow
+    const nvgBase = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 1.6, 10), bootMat);
     nvgBase.rotation.z = Math.PI / 2;
-    nvgBase.position.set(4.2, 21.8, 0); upper.add(nvgBase);
-    for (const nz of [-0.95, 0.95]) {
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.62, 2.6, 10), bootMat);
-      tube.rotation.z = Math.PI / 2;
-      tube.position.set(5.1, 21.6, nz); upper.add(tube);
+    nvgBase.position.set(3.8, 22.8, 0); upper.add(nvgBase);
+    for (const nz of [-0.90, 0.90]) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.56, 2.2, 10), bootMat);
+      tube.rotation.z = Math.PI / 2.6;
+      tube.position.set(4.5, 23.1, nz); upper.add(tube);
     }
 
     // Detailed Multi-Part 3D Tactical Rifle pointing cleanly along +X
@@ -1331,7 +1500,8 @@
       stride: 0, deadTilt: 0, proneLerp: 0,
       materials: [
         camoMat, pantsMat, vestMat, packMat, bootMat, squadMat,
-        skinMat, helmetMat, goggleMat, maskMat, gunMat, tanAccentMat
+        skinMat, helmetMat, goggleMat, maskMat, scleraMat, irisMat,
+        pupilMat, glintMat, browMat, gunMat, tanAccentMat
       ]
     };
 
@@ -1976,7 +2146,7 @@
 
       const lp = latestPlayers.find(p => p.id === localPlayerId);
       if (lp && lp.n) localPlayerName = lp.n;
-      handleEvents(snap.events, lp ? lp.x : 2200, lp ? lp.y : 1700, localYaw);
+      handleEvents(snap.events, lp ? lp.x : 4000, lp ? lp.y : 3000, localYaw);
     },
 
     unlockAudio() { window.DeltaAudio3D.unlock(); },

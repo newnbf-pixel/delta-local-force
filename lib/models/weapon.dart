@@ -58,23 +58,23 @@ class WeaponSpec {
     WeaponType.assault: WeaponSpec(
       type: WeaponType.assault,
       damage: 24,
-      range: 920,
+      range: 1200,
       cooldownSec: 0.13,
       projectileSpeed: 1050,
-      spreadRad: 0.022,
+      spreadRad: 0.020,
       supportsScope: true,
-      scopeFov: 44, // 2x Red-Dot Tactical Sight
+      scopeFov: 42, // 2x Red-Dot Tactical Sight
     ),
     WeaponType.sniper: WeaponSpec(
       type: WeaponType.sniper,
-      damage: 82,
-      range: 2800,
-      cooldownSec: 1.40,
+      damage: 85,
+      range: 4800,
+      cooldownSec: 1.38,
       projectileSpeed: 1650,
-      spreadRad: 0.001,
-      postShotSlowSec: 0.45,
-      postShotSpeedFactor: 0.65,
-      moveSpeedBonus: 0.94,
+      spreadRad: 0.0008,
+      postShotSlowSec: 0.42,
+      postShotSpeedFactor: 0.68,
+      moveSpeedBonus: 0.95,
       supportsScope: true,
       scopeFov: 18, // Variable 4x / 8x / 14x / 20x Long-Range Sniper Optic
     ),

@@ -253,13 +253,13 @@ class AppStrings {
     switch (mapId) {
       case 'desert_outpost':
         return t(
-          'عالم مفتوح ضخم يتجاوز السور عبر 4 بوابات، مبانٍ من دورين بنوافذ قنص وتخفي داخلي، نخيل وأشجار صحراوية، ولافتة ميدان نواف فراج العنزي.',
-          'Vast 4400x3400 open desert beyond 4 compound gates, 2-story windowed stealth buildings, palm & acacia trees, and HQ signboard.',
+          'عالم صحراوي مفتوح ضخم (8000×6000) يتجاوز السور لآلاف الأمتار، مبنى قيادة من 3 طوابق «ميدان نواف فراج العنزي»، أبراج قنص بسلالم صعود، ونخيل.',
+          'Massive 8000x6000 open desert far beyond compound gates, 3-story HQ & sniper towers with climbable stairs, windows & palm oases.',
         );
       case 'old_depot':
         return t(
-          'ميناء مفتوح ببوابات خارجية، مباني قيادة بنوافذ علوية للتخفي والقنص، أشجار صنوبر، وحاويات شحن.',
-          'Expansive harbor with outer gates, 2-story windowed command hangars, pine trees & cargo yards.',
+          'ميناء مفتوح ضخم (8000×6000) بمبنى قيادة من 3 طوابق، سلالم صعود، غابات صنوبر، وحاويات شحن.',
+          'Massive 8000x6000 open harbor with 3-story command hangar, climbable stairs, pine forests & cargo yards.',
         );
       default:
         return '';
