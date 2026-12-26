@@ -109,12 +109,14 @@ class TacticalTouchControls extends StatelessWidget {
   final PlayerStance stance;
   final bool hidden;
   final bool scoped;
+  final int sniperZoom;
   final void Function(Offset move, double mag) onMoveChanged;
   final void Function(bool pressed) onFireButtonChanged;
   final void Function(DragUpdateDetails details) onFireDragAim;
   final void Function(WeaponType weapon) onSelectWeapon;
   final void Function(PlayerStance stance) onSelectStance;
   final VoidCallback onToggleScope;
+  final void Function(int zoom)? onSelectSniperZoom;
 
   const TacticalTouchControls({
     super.key,
@@ -123,12 +125,14 @@ class TacticalTouchControls extends StatelessWidget {
     required this.stance,
     required this.hidden,
     required this.scoped,
+    this.sniperZoom = 8,
     required this.onMoveChanged,
     required this.onFireButtonChanged,
     required this.onFireDragAim,
     required this.onSelectWeapon,
     required this.onSelectStance,
     required this.onToggleScope,
+    this.onSelectSniperZoom,
   });
 
   String _shortWeaponName(AppStrings s, WeaponType w) => switch (w) {
@@ -198,11 +202,49 @@ class TacticalTouchControls extends StatelessWidget {
                   ],
                 ),
 
-                // Right side: Optic Scope/Sight + Big Aim-While-Firing Button
+                // Right side: Variable 4x-20x Sniper Zoom + Scope/Sight + Big Aim-While-Firing Button
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
+                    if (activeWeapon == WeaponType.sniper && scoped && onSelectSniperZoom != null) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFF69F0AE).withValues(alpha: 0.7)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final z in const [4, 8, 14, 20])
+                              GestureDetector(
+                                onTap: () => onSelectSniperZoom!(z),
+                                child: Container(
+                                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: sniperZoom == z
+                                        ? const Color(0xFF69F0AE)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    '${z}x',
+                                    style: TextStyle(
+                                      color: sniperZoom == z ? Colors.black : Colors.white,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     if (spec.supportsScope) ...[
                       GestureDetector(
                         onTap: onToggleScope,
@@ -228,7 +270,9 @@ class TacticalTouchControls extends StatelessWidget {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                activeWeapon == WeaponType.sniper ? s.scopeBtn : s.aimSightBtn,
+                                activeWeapon == WeaponType.sniper
+                                    ? '${s.scopeBtn} ${sniperZoom}x'
+                                    : s.aimSightBtn,
                                 style: TextStyle(
                                   color: scoped ? Colors.black : Colors.white,
                                   fontWeight: FontWeight.w800,

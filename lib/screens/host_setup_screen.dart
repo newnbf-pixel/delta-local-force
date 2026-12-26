@@ -315,6 +315,8 @@ class _MiniMapPreviewPainter extends CustomPainter {
         ObstacleType.platform => const Color(0xFF4FC3F7),
         ObstacleType.ramp => const Color(0xFF29B6F6),
         ObstacleType.signboard => const Color(0xFFFFD54F),
+        ObstacleType.tree => const Color(0xFF2E7D32),
+        ObstacleType.roof => const Color(0x55B0A084),
       };
       canvas.drawRect(
         Rect.fromLTWH(obs.x * sx, obs.y * sy, obs.width * sx, obs.height * sy),

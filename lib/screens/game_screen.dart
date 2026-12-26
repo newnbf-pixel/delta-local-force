@@ -57,6 +57,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   WeaponType _weapon = WeaponType.assault;
   PlayerStance _stance = PlayerStance.standing;
   bool _scoped = false;
+  int _sniperZoom = 8; // 4x / 8x / 14x / 20x variable sniper magnification!
   bool _muted = false;
   bool _navigatedOut = false;
 
@@ -159,7 +160,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (!_engineReady || _exiting) return;
     _queuedLookJs =
         'window.DeltaEngine3D && window.DeltaEngine3D.updateLook('
-        '${_yaw.toStringAsFixed(4)}, ${_pitch.toStringAsFixed(4)}, "${_weapon.id}", $_scoped);';
+        '${_yaw.toStringAsFixed(4)}, ${_pitch.toStringAsFixed(4)}, "${_weapon.id}", $_scoped, $_sniperZoom);';
     _drainJsQueue();
   }
 
@@ -320,15 +321,23 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   }
 
   void _applyLookDelta(Offset delta) {
-    final baseSens = _scoped
-        ? (_weapon == WeaponType.sniper ? 0.0018 : 0.0036)
-        : 0.0052;
+    final double baseSens;
+    if (_scoped && _weapon == WeaponType.sniper) {
+      baseSens = _sniperZoom >= 20
+          ? 0.00045
+          : (_sniperZoom >= 14 ? 0.00068 : (_sniperZoom >= 8 ? 0.00115 : 0.0020));
+    } else if (_scoped) {
+      baseSens = 0.0034;
+    } else {
+      baseSens = 0.0052;
+    }
     // Smooth precision acceleration curve: ultra-fine micro-aim for slow drags, responsive turn on flicks!
     final speed = delta.distance;
     final curve = (0.72 + (speed / 28.0).clamp(0.0, 0.72));
     final sens = baseSens * curve * widget.settings.aimSensitivity;
     _yaw += delta.dx * sens;
-    _pitch = (_pitch - delta.dy * sens * 0.76).clamp(-0.62, 0.62);
+    // Allow steep downward aiming (-1.05 rad) through 2nd-floor building windows!
+    _pitch = (_pitch - delta.dy * sens * 0.78).clamp(-1.05, 0.85);
     _sync3dLook();
   }
 
@@ -871,6 +880,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     stance: _stance,
                     hidden: me?.hidden ?? false,
                     scoped: _scoped,
+                    sniperZoom: _sniperZoom,
                     onMoveChanged: (delta, mag) {
                       _unlockAudio();
                       _moveStick = delta;
@@ -905,6 +915,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                         setState(() => _scoped = !_scoped);
                         _sync3dLook();
                       }
+                    },
+                    onSelectSniperZoom: (z) {
+                      _unlockAudio();
+                      setState(() => _sniperZoom = z);
+                      _sync3dLook();
                     },
                   ),
                 ),

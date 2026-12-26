@@ -15,11 +15,12 @@
   let localYaw = 0;
   let localPitch = 0;
   let isScoped = false;
+  let sniperZoom = 8; // Variable high-power magnification: 4x, 8x, 14x, 20x!
 
   // Smooth interpolated camera state (eliminates 20Hz jitter completely!)
-  let smoothCamX = 1200;
+  let smoothCamX = 2200;
   let smoothCamY = 32;
-  let smoothCamZ = 900;
+  let smoothCamZ = 1700;
   let smoothEyeH = 32.5;
   let camInitialized = false;
 
@@ -29,6 +30,7 @@
   const pickupMeshes = new Map();
   const dynamicEffects = [];
   const bushes = [];
+  const trees = [];
   let dustParticles = null;
   let waypointBeacon = null;
   let waypointTarget = null; // {x, y}
@@ -43,6 +45,7 @@
   let knifeSlashProgress = 0;
   let muzzleTimer = 0;
   let walkBobPhase = 0;
+  let crawlRollPhase = 0;
 
   // Latest authoritative snapshots
   let latestPlayers = [];
@@ -54,6 +57,8 @@
   // HUD DOM refs
   const labelsLayer = document.getElementById('labels-layer');
   const scopeOverlay = document.getElementById('scope-overlay');
+  const scopeBadgeEl = document.getElementById('scope-badge');
+  const scopeRangeEl = document.getElementById('scope-range');
   const redDotOverlay = document.getElementById('reddot-overlay');
   const crosshairEl = document.getElementById('crosshair');
   const hitmarkerEl = document.getElementById('hitmarker');
@@ -66,24 +71,28 @@
   let hitmarkerTimer = 0;
   let damageFlash = 0;
 
-  // Deterministic terrain & surface heights matching Dart's GameMap identically!
+  // Deterministic terrain & surface heights matching Dart's 4400x3400 GameMap identically!
   function terrainHeight(x, y) {
     if (!mapData) return 0;
     const w = mapData.width;
     const h = mapData.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
     if (mapData.id === 'old_depot') {
-      const nx = (x - w * 0.5) / (w * 0.5);
-      const ny = (y - h * 0.5) / (h * 0.5);
-      const edge = Math.max(0.0, (nx * nx + ny * ny) - 0.58);
-      return edge * 22.0 + Math.sin(x * 0.0045) * Math.cos(y * 0.005) * 4.0;
+      const nx = (x - cx) / (w * 0.5);
+      const ny = (y - cy) / (h * 0.5);
+      const edge = Math.max(0.0, (nx * nx + ny * ny) - 0.38);
+      return edge * 52.0 + Math.sin(x * 0.0038) * Math.cos(y * 0.0042) * 5.0;
     }
-    const h1 = Math.sin(x * 0.0042) * Math.cos(y * 0.0048) * 16.0;
-    const h2 = Math.sin((x + y) * 0.0028) * 9.0;
-    const h3 = Math.cos(x * 0.011 - y * 0.009) * 3.0;
-    const dx = (x - w * 0.5) / 620.0;
-    const dy = (y - h * 0.5) / 480.0;
-    const centerFlat = Math.max(0.08, Math.min(1.0, dx * dx + dy * dy));
-    return (h1 + h2 + h3) * centerFlat;
+    const dx = (x - cx) / 1150.0;
+    const dy = (y - cy) / 900.0;
+    const r2 = dx * dx + dy * dy;
+    const centerFlat = Math.max(0.06, Math.min(1.0, r2 * 0.55));
+    const outerRise = Math.max(0.0, r2 - 0.92) * 26.0;
+    const h1 = Math.sin(x * 0.0032) * Math.cos(y * 0.0036) * 20.0;
+    const h2 = Math.sin((x + y) * 0.0022) * 12.0;
+    const h3 = Math.cos(x * 0.009 - y * 0.008) * 3.5;
+    return (h1 + h2 + h3) * centerFlat + outerRise;
   }
 
   function surfaceHeight(x, y, currentZ) {
@@ -280,7 +289,7 @@
     document.getElementById('canvas-host').appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 4200);
+    camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 6800);
     scene.add(camera);
 
     buildAll6WeaponViewmodels();
@@ -459,64 +468,67 @@
     pickupMeshes.clear();
     dynamicEffects.length = 0;
     bushes.length = 0;
+    trees.length = 0;
     waypointBeacon = null;
     labelsLayer.innerHTML = '';
 
-    const fogColor = isDepot ? 0x6c7c86 : 0xe0ba84;
+    const fogColor = isDepot ? 0x6f808a : 0xe4c595;
     scene.background = new THREE.Color(fogColor);
-    scene.fog = new THREE.FogExp2(fogColor, isDepot ? 0.00062 : 0.00052);
+    // Soft long-range atmospheric haze so 20x sniper zoom sees crisply across the entire 4400x3400 open world!
+    scene.fog = new THREE.FogExp2(fogColor, isDepot ? 0.00028 : 0.00022);
 
     // Realistic Atmospheric Sky Dome
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(isDepot ? 0x35485a : 0x1e5ea8) },
-        midColor: { value: new THREE.Color(isDepot ? 0x6d7d88 : 0xbad0db) },
-        bottomColor: { value: new THREE.Color(isDepot ? 0x89949a : 0xedc68d) }
+        topColor: { value: new THREE.Color(isDepot ? 0x2c4257 : 0x1a5ca8) },
+        midColor: { value: new THREE.Color(isDepot ? 0x6c7f8c : 0xa9cce0) },
+        bottomColor: { value: new THREE.Color(isDepot ? 0x8a979e : 0xf0cfa0) }
       },
       vertexShader: `varying vec3 vWP; void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vWP=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }`,
-      fragmentShader: `uniform vec3 topColor,midColor,bottomColor; varying vec3 vWP; void main(){ float h=normalize(vWP).y; vec3 c=mix(bottomColor,midColor,smoothstep(-0.04,0.22,h)); c=mix(c,topColor,smoothstep(0.18,0.72,h)); gl_FragColor=vec4(c,1.0); }`
+      fragmentShader: `uniform vec3 topColor,midColor,bottomColor; varying vec3 vWP; void main(){ float h=normalize(vWP).y; vec3 c=mix(bottomColor,midColor,smoothstep(-0.04,0.20,h)); c=mix(c,topColor,smoothstep(0.16,0.72,h)); gl_FragColor=vec4(c,1.0); }`
     });
-    scene.add(new THREE.Mesh(new THREE.SphereGeometry(3500, 24, 16), skyMat));
+    scene.add(new THREE.Mesh(new THREE.SphereGeometry(6000, 28, 18), skyMat));
 
-    scene.add(new THREE.HemisphereLight(isDepot ? 0xb4cadb : 0xfff2d6, isDepot ? 0x383d3b : 0x8c6c44, isDepot ? 0.88 : 0.96));
+    scene.add(new THREE.HemisphereLight(isDepot ? 0xb8cede : 0xfff4dd, isDepot ? 0x353b38 : 0x8a6940, isDepot ? 0.90 : 0.98));
 
-    sunLight = new THREE.DirectionalLight(isDepot ? 0xdbe6f0 : 0xfff0c8, isDepot ? 1.15 : 1.48);
-    sunLight.position.set(map.width * 0.5 + 800, 860, map.height * 0.5 - 640);
+    sunLight = new THREE.DirectionalLight(isDepot ? 0xdbe6f0 : 0xfff0c8, isDepot ? 1.18 : 1.52);
+    sunLight.position.set(map.width * 0.5 + 1100, 1150, map.height * 0.5 - 920);
     sunLight.target.position.set(map.width * 0.5, 0, map.height * 0.5);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 1024;
-    sunLight.shadow.mapSize.height = 1024;
-    sunLight.shadow.camera.near = 150;
-    sunLight.shadow.camera.far = 2800;
-    const d = 1280;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 200;
+    sunLight.shadow.camera.far = 4200;
+    const d = 1750;
     sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0008;
+    sunLight.shadow.bias = -0.0007;
     scene.add(sunLight);
     scene.add(sunLight.target);
 
     if (!isDepot) {
       const sunDisc = new THREE.Mesh(
-        new THREE.SphereGeometry(85, 16, 16),
-        new THREE.MeshBasicMaterial({ color: 0xfff8d6, fog: false })
+        new THREE.SphereGeometry(125, 18, 18),
+        new THREE.MeshBasicMaterial({ color: 0xfff8dc, fog: false })
       );
-      sunDisc.position.set(map.width * 0.5 + 1850, 1250, map.height * 0.5 - 1400);
+      sunDisc.position.set(map.width * 0.5 + 2800, 1750, map.height * 0.5 - 2200);
       scene.add(sunDisc);
     }
 
     const tex = buildTextures(isDepot);
 
-    // Huge Sculpted 3D Open-World Terrain Mesh (2400x1800 + rolling hills beyond)
-    const terrainGeo = new THREE.PlaneGeometry(map.width + 1100, map.height + 1100, 112, 84);
+    // Huge Sculpted 3D Open-World Terrain Mesh (4400x3400 playable + rolling outer desert ridges!)
+    const terrainGeo = new THREE.PlaneGeometry(map.width + 1800, map.height + 1800, 136, 108);
     terrainGeo.rotateX(-Math.PI / 2);
     const pos = terrainGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const colLow = new THREE.Color(isDepot ? 0x4b514e : 0xd2b37d);
-    const colMid = new THREE.Color(isDepot ? 0x5c625e : 0xbf955c);
-    const colHigh = new THREE.Color(isDepot ? 0x71756b : 0xa17644);
+    const colLow = new THREE.Color(isDepot ? 0x484f4c : 0xd6b882);
+    const colMid = new THREE.Color(isDepot ? 0x5c625e : 0xc0955a);
+    const colHigh = new THREE.Color(isDepot ? 0x71756b : 0x9c7040);
     const colTrench = new THREE.Color(0x523f2c);
+    const colOasis = new THREE.Color(isDepot ? 0x425243 : 0x898c53);
     const tmpCol = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -529,7 +541,6 @@
       const clampedZ = Math.max(0, Math.min(map.height, wz));
       let wy = terrainHeight(clampedX, clampedZ);
 
-      // Carve actual sunken 3D trenches right into the terrain mesh!
       let inTrench = false;
       for (const o of map.obstacles) {
         if (o.t === 'trench' && wx >= o.x && wx <= o.x + o.w && wz >= o.y && wz <= o.y + o.h) {
@@ -543,22 +554,26 @@
       const outZ = Math.max(0, -wz, wz - map.height);
       const outDist = Math.hypot(outX, outZ);
       if (outDist > 0) {
-        wy += (outDist * 0.18) + Math.sin(wx * 0.008) * Math.cos(wz * 0.008) * (20 + outDist * 0.08);
+        wy += (outDist * 0.22) + Math.sin(wx * 0.005) * Math.cos(wz * 0.005) * (28 + outDist * 0.09);
       }
       pos.setY(i, wy);
 
       if (inTrench) {
         tmpCol.copy(colTrench);
       } else {
-        const hNorm = Math.max(0, Math.min(1, (wy + 18) / 56));
-        tmpCol.copy(colLow).lerp(colMid, Math.min(1, hNorm * 1.4));
-        if (hNorm > 0.55) tmpCol.lerp(colHigh, (hNorm - 0.55) * 2.0);
+        const hNorm = Math.max(0, Math.min(1, (wy + 16) / 78));
+        tmpCol.copy(colLow).lerp(colMid, Math.min(1, hNorm * 1.25));
+        if (hNorm > 0.52) tmpCol.lerp(colHigh, Math.min(1, (hNorm - 0.52) * 1.8));
+        // Subtle natural desert scrub/oasis tint around outer hills
+        const scrub = hash2(Math.floor(wx * 0.015), Math.floor(wz * 0.015));
+        if (scrub > 0.84 && hNorm < 0.45) tmpCol.lerp(colOasis, 0.26);
       }
       colors[i * 3] = tmpCol.r; colors[i * 3 + 1] = tmpCol.g; colors[i * 3 + 2] = tmpCol.b;
     }
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.computeVertexNormals();
 
+    tex.groundTex.repeat.set(48, 36);
     const terrainMesh = new THREE.Mesh(
       terrainGeo,
       new THREE.MeshStandardMaterial({ map: tex.groundTex, vertexColors: true, roughness: 0.94, metalness: 0.02 })
@@ -566,32 +581,55 @@
     terrainMesh.receiveShadow = true;
     scene.add(terrainMesh);
 
-    // 360° Distant Open-World Mountain Peaks
-    const mtnMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x525e66 : 0xa67e51, roughness: 0.96, flatShading: true });
+    // 360° Realistic Eroded Desert Mesas & Multi-Tiered Rocky Mountain Ridges (NO toy pyramids!)
+    const mtnMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x525e66 : 0xb28a5c, roughness: 0.96, flatShading: true });
+    const mtnDarkMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x414b52 : 0x916c44, roughness: 0.98, flatShading: true });
     const cx = map.width * 0.5, cz = map.height * 0.5;
-    for (let i = 0; i < 42; i++) {
-      const a = (i / 42) * Math.PI * 2;
-      const dist = 1750 + hash2(i, 21) * 700;
-      const r = 240 + hash2(i, 22) * 320;
-      const mh = 260 + hash2(i, 23) * 360;
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(r, mh, 6), mtnMat);
-      peak.position.set(cx + Math.cos(a) * dist, mh * 0.36 - 30, cz + Math.sin(a) * dist);
-      peak.rotation.y = hash2(i, 24) * Math.PI;
-      scene.add(peak);
+    for (let i = 0; i < 46; i++) {
+      const a = (i / 46) * Math.PI * 2;
+      const dist = 2850 + hash2(i, 21) * 1100;
+      const topR = 90 + hash2(i, 25) * 210;
+      const botR = topR + 220 + hash2(i, 22) * 340;
+      const mh = 180 + hash2(i, 23) * 320;
+      // Flat-topped eroded Arabian desert mesa / jebel ridge
+      const mesa = new THREE.Mesh(
+        new THREE.CylinderGeometry(topR, botR, mh, 7),
+        i % 3 === 0 ? mtnDarkMat : mtnMat
+      );
+      mesa.scale.set(1.0 + hash2(i, 26) * 0.9, 1.0, 0.65 + hash2(i, 27) * 0.6);
+      mesa.position.set(cx + Math.cos(a) * dist, mh * 0.42 - 35, cz + Math.sin(a) * dist);
+      mesa.rotation.y = hash2(i, 24) * Math.PI;
+      scene.add(mesa);
     }
 
-    // Shared architectural materials
+    // Shared realistic architectural & organic nature materials
     const wallMat = new THREE.MeshStandardMaterial({ map: tex.wallTex, roughness: 0.88 });
     const houseMat = new THREE.MeshStandardMaterial({ map: tex.houseTex, roughness: 0.86 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x3b4447 : 0x9c825c, roughness: 0.9 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x3b4447 : 0x9e845e, roughness: 0.90 });
+    const ceilingMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x31383a : 0x7a6548, roughness: 0.94 });
     const crateMat = new THREE.MeshStandardMaterial({ map: tex.crateTex, roughness: 0.78, metalness: isDepot ? 0.38 : 0.08 });
-    const platMat = new THREE.MeshStandardMaterial({ map: tex.platformTex, roughness: 0.72, metalness: 0.35 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x363d3f, metalness: 0.65, roughness: 0.42 });
-    const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x9c8861, roughness: 0.94 });
+    const platMat = new THREE.MeshStandardMaterial({ map: tex.platformTex, roughness: 0.72, metalness: 0.32 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x32393b, metalness: 0.68, roughness: 0.38 });
+    const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x9e8962, roughness: 0.94 });
     const trenchMat = new THREE.MeshStandardMaterial({ map: tex.trenchTex, roughness: 0.95 });
     const rockMat = new THREE.MeshStandardMaterial({ map: tex.rockTex, roughness: 0.94, flatShading: true });
-    const bushDark = new THREE.MeshStandardMaterial({ color: isDepot ? 0x244622 : 0x355b28, roughness: 0.9, transparent: true, opacity: 0.92 });
-    const bushLight = new THREE.MeshStandardMaterial({ color: isDepot ? 0x3a6734 : 0x527d3a, roughness: 0.88, transparent: true, opacity: 0.9 });
+    const bushDark = new THREE.MeshStandardMaterial({ color: isDepot ? 0x20421e : 0x2f5424, roughness: 0.92 });
+    const bushLight = new THREE.MeshStandardMaterial({ color: isDepot ? 0x356430 : 0x4b7734, roughness: 0.88 });
+    const palmBarkTex = makeCanvasTexture(128, (g, s) => {
+      g.fillStyle = '#5a4028';
+      g.fillRect(0, 0, s, s);
+      for (let y = 0; y < s; y += 10) {
+        g.fillStyle = y % 20 === 0 ? 'rgba(32,20,10,0.52)' : 'rgba(130,96,62,0.28)';
+        g.fillRect(0, y, s, 5);
+      }
+    }, 1, 6);
+    const palmBarkMat = new THREE.MeshStandardMaterial({ map: palmBarkTex, roughness: 0.95 });
+    const acaciaBarkMat = new THREE.MeshStandardMaterial({ color: 0x4e3924, roughness: 0.94 });
+    const palmLeafDark = new THREE.MeshStandardMaterial({ color: 0x295722, roughness: 0.82, side: THREE.DoubleSide });
+    const palmLeafBright = new THREE.MeshStandardMaterial({ color: 0x437a2e, roughness: 0.78, side: THREE.DoubleSide });
+    const dateClusterMat = new THREE.MeshStandardMaterial({ color: 0xb87622, roughness: 0.72 });
+    const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0x244828, roughness: 0.88, flatShading: true });
+    const acaciaLeafMat = new THREE.MeshStandardMaterial({ color: 0x476b2d, roughness: 0.88, flatShading: true });
 
     function makeSignboardMaterials(labelText) {
       const c = document.createElement('canvas');
@@ -700,35 +738,69 @@
         bGroup.position.set(ox, gy, oz);
         scene.add(bGroup);
       } else if (obs.t === 'signboard') {
-        // Prominent elevated Arabic signboard arch mounted cleanly above 2nd-floor firing line!
+        // Prominent elevated Arabic signboard mounted cleanly above the 2nd-floor roof canopy!
         const signMats = makeSignboardMaterials(obs.lb || 'ميدان نواف فراج العنزي');
         const board = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h3d, Math.max(8, obs.h)), signMats);
         board.position.set(ox, gy + bz + h3d * 0.5, oz);
         board.castShadow = true;
         scene.add(board);
 
-        // Twin sturdy steel roof pylons at outer edges so 2nd-floor center view stays 100% open
-        const roofBase = 54;
-        const strutH = Math.max(20, bz - roofBase + 4);
-        for (const sxOff of [-obs.w * 0.45, obs.w * 0.45]) {
-          const strut = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, strutH, 8), steelMat);
-          strut.position.set(ox + sxOff, gy + roofBase + strutH * 0.5, oz);
+        // Twin sturdy steel roof pylons anchoring directly into the 2nd-floor roof deck below
+        const strutH = 18;
+        for (const sxOff of [-obs.w * 0.42, obs.w * 0.42]) {
+          const strut = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.4, strutH, 8), steelMat);
+          strut.position.set(ox + sxOff, gy + bz - strutH * 0.4, oz);
           scene.add(strut);
+        }
+      } else if (obs.t === 'roof') {
+        // Shaded overhead 2nd-floor building roof canopy + architectural cornice & water tank
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h3d, obs.h), roofMat);
+        slab.position.set(ox, gy + bz + h3d * 0.5, oz);
+        slab.castShadow = true; slab.receiveShadow = true;
+        scene.add(slab);
+
+        const ceiling = new THREE.Mesh(new THREE.BoxGeometry(obs.w - 6, 1.5, obs.h - 6), ceilingMat);
+        ceiling.position.set(ox, gy + bz - 0.5, oz);
+        scene.add(ceiling);
+
+        // Subtle parapet lip around roof perimeter
+        const lipH = 6;
+        const lipN = new THREE.Mesh(new THREE.BoxGeometry(obs.w, lipH, 5), roofMat);
+        lipN.position.set(ox, gy + bz + h3d + lipH * 0.5, obs.y + 2.5); scene.add(lipN);
+        const lipS = lipN.clone(); lipS.position.z = obs.y + obs.h - 2.5; scene.add(lipS);
+        const lipW = new THREE.Mesh(new THREE.BoxGeometry(5, lipH, obs.h), roofMat);
+        lipW.position.set(obs.x + 2.5, gy + bz + h3d + lipH * 0.5, oz); scene.add(lipW);
+        const lipE = lipW.clone(); lipE.position.x = obs.x + obs.w - 2.5; scene.add(lipE);
+
+        // Realistic rooftop tactical props (water tank + comms mast on HQ)
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 20, 12), steelMat);
+        tank.position.set(ox + obs.w * 0.30, gy + bz + h3d + 10, oz - obs.h * 0.25);
+        tank.castShadow = true; scene.add(tank);
+        if (obs.lb) {
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.6, 68, 8), steelMat);
+          mast.position.set(ox - obs.w * 0.35, gy + bz + h3d + 34, oz - obs.h * 0.28);
+          scene.add(mast);
+          const dish = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), roofMat);
+          dish.position.set(ox - obs.w * 0.35 + 5, gy + bz + h3d + 52, oz - obs.h * 0.28);
+          dish.rotation.z = -0.8; scene.add(dish);
         }
       } else if (obs.t === 'wall') {
         if (bz > 2) {
-          // Upper-floor waist-high tactical cover parapet (leaves ground floor completely open!)
+          // Upper-floor windowed wall segments (sill, piers, lintels) — leaves ground floor open!
           const mesh = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h3d, obs.h), wallMat);
           mesh.position.set(ox, gy + bz + h3d * 0.5, oz);
           mesh.castShadow = true; mesh.receiveShadow = true;
           scene.add(mesh);
 
-          const cap = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 3, 3.5, obs.h + 3), roofMat);
-          cap.position.set(ox, gy + bz + h3d + 1.5, oz);
-          scene.add(cap);
+          // Crisp architectural window sill ledge on waist-high firing walls
+          if (h3d <= 22) {
+            const sill = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 4, 3.2, obs.h + 5), roofMat);
+            sill.position.set(ox, gy + bz + h3d + 1.2, oz);
+            scene.add(sill);
+          }
         } else {
-          // Ground-floor building wall or tactical barrier
-          const sink = 14;
+          // Ground-floor building wall or compound perimeter wall
+          const sink = 16;
           const mesh = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h3d + sink, obs.h), wallMat);
           mesh.position.set(ox, gy + (h3d - sink) * 0.5, oz);
           mesh.castShadow = true; mesh.receiveShadow = true;
@@ -740,41 +812,23 @@
           scene.add(cap);
         }
       } else if (obs.t === 'platform') {
-        // Walkable 2nd-floor building deck / roof with interior concrete floor slab!
+        // Walkable 2nd-floor building deck with interior ground concrete floor slab!
         const deck = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 4, 7, obs.h + 4), platMat);
         deck.position.set(ox, gy + bz + h3d - 3.5, oz);
         deck.castShadow = true; deck.receiveShadow = true;
         scene.add(deck);
 
-        // Clean interior ground-floor concrete floor tile inside enterable buildings
         const groundSlab = new THREE.Mesh(new THREE.BoxGeometry(obs.w - 14, 2.5, obs.h - 14), roofMat);
         groundSlab.position.set(ox, gy + 0.8, oz);
         groundSlab.receiveShadow = true;
         scene.add(groundSlab);
 
-        // Reinforced corner columns supporting the 2nd-floor deck
         const pCorners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
         for (const [cxS, czS] of pCorners) {
           const pil = new THREE.Mesh(new THREE.BoxGeometry(12, h3d + 12, 12), steelMat);
           pil.position.set(ox + cxS * (obs.w * 0.5 - 9), gy + (h3d - 12) * 0.5, oz + czS * (obs.h * 0.5 - 9));
           pil.castShadow = true;
           scene.add(pil);
-        }
-
-        // If this is the central HQ building, add military rooftop comms tower & tactical AC unit
-        if (obs.lb) {
-          const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.6, 72, 8), steelMat);
-          mast.position.set(ox - obs.w * 0.36, gy + h3d + 36, oz - obs.h * 0.32);
-          scene.add(mast);
-          const dish = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), roofMat);
-          dish.position.set(ox - obs.w * 0.36 + 5, gy + h3d + 54, oz - obs.h * 0.32);
-          dish.rotation.z = -0.8;
-          scene.add(dish);
-        } else {
-          // Tactical low sandbag cover blocks on elevated platforms
-          const sb = new THREE.Mesh(new THREE.BoxGeometry(30, 11, 10), sandbagMat);
-          sb.position.set(ox - obs.w * 0.25, gy + h3d + 5.5, oz - obs.h * 0.42); scene.add(sb);
-          const sb2 = sb.clone(); sb2.position.set(ox + obs.w * 0.25, gy + h3d + 5.5, oz + obs.h * 0.42); scene.add(sb2);
         }
       } else if (obs.t === 'ramp') {
         // Realistic stepped 3D concrete staircase with dual steel handrails!
@@ -801,7 +855,6 @@
           scene.add(stepMesh);
         }
 
-        // Sleek sloped steel handrails on both sides of the staircase
         const len = Math.hypot(horiz, h3d);
         const slopeAngle = Math.atan2(h3d, horiz);
         for (const side of [-1, 1]) {
@@ -815,14 +868,140 @@
           else if (obs.rd === 'negY') { rail.rotation.y = Math.PI / 2; rail.rotation.z = slopeAngle; }
           scene.add(rail);
         }
+      } else if (obs.t === 'tree') {
+        const treeGroup = new THREE.Group();
+        const kind = obs.lb || (isDepot ? 'pine' : 'palm');
+        const hT = h3d || 112;
+
+        if (kind === 'palm') {
+          // Realistic Arabian Date Palm: gently curving segmented fibrous trunk + hanging dates + 11 arched fronds!
+          const segs = 6;
+          const leanX = (hash2(idx, 31) - 0.5) * 18;
+          const leanZ = (hash2(idx, 32) - 0.5) * 18;
+          let topX = 0, topY = 0, topZ = 0;
+          for (let s = 0; s < segs; s++) {
+            const f0 = s / segs, f1 = (s + 1) / segs;
+            const y0 = f0 * hT, y1 = f1 * hT;
+            const x0 = leanX * f0 * f0, x1 = leanX * f1 * f1;
+            const z0 = leanZ * f0 * f0, z1 = leanZ * f1 * f1;
+            const rBot = 6.2 - f0 * 2.4;
+            const rTop = 6.2 - f1 * 2.4;
+            const segH = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+            const trunkSeg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segH + 2, 9), palmBarkMat);
+            trunkSeg.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+            trunkSeg.rotation.z = -(x1 - x0) / segH;
+            trunkSeg.rotation.x = (z1 - z0) / segH;
+            trunkSeg.castShadow = true;
+            treeGroup.add(trunkSeg);
+            topX = x1; topY = y1; topZ = z1;
+          }
+
+          // Crown & Date Clusters
+          const crown = new THREE.Group();
+          crown.position.set(topX, topY, topZ);
+          const heart = new THREE.Mesh(new THREE.SphereGeometry(5.5, 10, 8), palmBarkMat);
+          crown.add(heart);
+          for (let dI = 0; dI < 4; dI++) {
+            const da = (dI / 4) * Math.PI * 2 + 0.4;
+            const dates = new THREE.Mesh(new THREE.SphereGeometry(3.4, 8, 6), dateClusterMat);
+            dates.scale.set(0.75, 1.5, 0.75);
+            dates.position.set(Math.cos(da) * 5.2, -5.5, Math.sin(da) * 5.2);
+            crown.add(dates);
+          }
+
+          // 11 Graceful Multi-Segment Arched Palm Fronds!
+          const frondCount = 11;
+          for (let f = 0; f < frondCount; f++) {
+            const ang = (f / frondCount) * Math.PI * 2 + hash2(idx, f + 40) * 0.25;
+            const tierUp = f % 2 === 0 ? 0.34 : 0.14;
+            const frond = new THREE.Group();
+            frond.rotation.y = ang;
+            const leafMat = f % 2 === 0 ? palmLeafBright : palmLeafDark;
+
+            // Inner arching frond blade
+            const blade1 = new THREE.Mesh(new THREE.ConeGeometry(8.5, 34, 4), leafMat);
+            blade1.scale.set(0.9, 1.0, 0.18);
+            blade1.rotation.z = -(Math.PI * 0.42 - tierUp);
+            blade1.position.set(15, 5 + tierUp * 14, 0);
+            blade1.castShadow = true;
+            frond.add(blade1);
+
+            // Outer drooping frond tip
+            const blade2 = new THREE.Mesh(new THREE.ConeGeometry(6.8, 30, 4), leafMat);
+            blade2.scale.set(0.85, 1.0, 0.14);
+            blade2.rotation.z = -(Math.PI * 0.70 - tierUp * 0.4);
+            blade2.position.set(36, 1 + tierUp * 12, 0);
+            blade2.castShadow = true;
+            frond.add(blade2);
+
+            crown.add(frond);
+          }
+          treeGroup.add(crown);
+          treeGroup.userData.crown = crown;
+        } else if (kind === 'acacia') {
+          // Realistic Desert Acacia: gnarled multi-branched trunk + flat-topped layered canopy!
+          const mainTrunk = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 6.8, hT * 0.48, 9), acaciaBarkMat);
+          mainTrunk.position.y = hT * 0.24;
+          mainTrunk.castShadow = true;
+          treeGroup.add(mainTrunk);
+
+          const crown = new THREE.Group();
+          crown.position.y = hT * 0.45;
+          for (let b = 0; b < 4; b++) {
+            const ba = (b / 4) * Math.PI * 2 + hash2(idx, b + 50) * 0.5;
+            const brLen = hT * 0.38;
+            const branch = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 3.6, brLen, 7), acaciaBarkMat);
+            branch.position.set(Math.cos(ba) * brLen * 0.36, brLen * 0.36, Math.sin(ba) * brLen * 0.36);
+            branch.rotation.z = -Math.cos(ba) * 0.65;
+            branch.rotation.x = Math.sin(ba) * 0.65;
+            branch.castShadow = true;
+            crown.add(branch);
+
+            const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(22 + hash2(idx, b + 60) * 10, 1), b % 2 === 0 ? acaciaLeafMat : bushLight);
+            canopy.scale.set(1.35, 0.42, 1.35);
+            canopy.position.set(Math.cos(ba) * brLen * 0.72, brLen * 0.72, Math.sin(ba) * brLen * 0.72);
+            canopy.castShadow = true;
+            crown.add(canopy);
+          }
+          const topCanopy = new THREE.Mesh(new THREE.DodecahedronGeometry(28, 1), acaciaLeafMat);
+          topCanopy.scale.set(1.4, 0.44, 1.4);
+          topCanopy.position.y = hT * 0.36;
+          topCanopy.castShadow = true;
+          crown.add(topCanopy);
+          treeGroup.add(crown);
+          treeGroup.userData.crown = crown;
+        } else {
+          // Realistic Tactical Conifer / Pine Tree: textured bark trunk + 4 irregular foliage tiers!
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 6.2, hT * 0.5, 8), acaciaBarkMat);
+          trunk.position.y = hT * 0.25;
+          trunk.castShadow = true;
+          treeGroup.add(trunk);
+
+          const crown = new THREE.Group();
+          for (let tier = 0; tier < 4; tier++) {
+            const r = (34 - tier * 6.5);
+            const ch = (34 - tier * 3.5);
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(r, ch, 8), tier % 2 === 0 ? pineLeafMat : bushDark);
+            cone.position.y = hT * 0.34 + tier * 20;
+            cone.rotation.y = tier * 0.65 + idx;
+            cone.castShadow = true;
+            crown.add(cone);
+          }
+          treeGroup.add(crown);
+          treeGroup.userData.crown = crown;
+        }
+
+        treeGroup.position.set(ox, gy - 2, oz);
+        treeGroup.userData.phase = idx * 1.1;
+        scene.add(treeGroup);
+        trees.push(treeGroup);
       } else if (obs.t === 'trench') {
-        // Trench floor planks & protective low sandbag lips along the trench edges
+        // Trench floor planks & protective rounded sandbag lips along the trench edges
         const floor = new THREE.Mesh(new THREE.BoxGeometry(obs.w - 4, 3, obs.h - 4), trenchMat);
         floor.position.set(ox, gy - Math.abs(h3d) + 1.5, oz);
         floor.receiveShadow = true;
         scene.add(floor);
 
-        // Low sandbag rims along the long sides (walkable/vaultable visual trench rim)
         if (obs.w > obs.h) {
           const rim1 = new THREE.Mesh(new THREE.BoxGeometry(obs.w, 6, 8), sandbagMat);
           rim1.position.set(ox, gy + 2, obs.y - 2); scene.add(rim1);
@@ -846,14 +1025,21 @@
         rMesh.castShadow = true; rMesh.receiveShadow = true;
         scene.add(rMesh);
       } else if (obs.t === 'bush') {
+        // Multi-stem organic desert shrub / tactical bush with woody branches + layered foliage
         const bGroup = new THREE.Group();
-        for (let k = 0; k < 7; k++) {
-          const r = 13 + hash2(idx * 10 + k, 1) * 12;
-          const bx = (hash2(idx * 10 + k, 2) - 0.5) * (obs.w * 0.72);
-          const bz = (hash2(idx * 10 + k, 3) - 0.5) * (obs.h * 0.72);
-          const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), k % 2 === 0 ? bushDark : bushLight);
-          tuft.position.set(bx, r * 0.65, bz);
-          tuft.scale.y = 0.85 + hash2(idx * 10 + k, 4) * 0.35;
+        for (let st = 0; st < 3; st++) {
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.2, 16, 6), acaciaBarkMat);
+          stem.position.set((st - 1) * 10, 6, (st % 2 - 0.5) * 8);
+          stem.rotation.z = (st - 1) * 0.32;
+          bGroup.add(stem);
+        }
+        for (let k = 0; k < 10; k++) {
+          const r = 10 + hash2(idx * 10 + k, 1) * 11;
+          const bx = (hash2(idx * 10 + k, 2) - 0.5) * (obs.w * 0.78);
+          const bz = (hash2(idx * 10 + k, 3) - 0.5) * (obs.h * 0.78);
+          const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), k % 3 === 0 ? bushDark : (k % 3 === 1 ? bushLight : acaciaLeafMat));
+          tuft.position.set(bx, r * 0.72 + 2, bz);
+          tuft.scale.set(1.15, 0.78 + hash2(idx * 10 + k, 4) * 0.32, 1.15);
           tuft.castShadow = true;
           bGroup.add(tuft);
         }
@@ -1183,7 +1369,7 @@
 
     for (let i = 0; i < mapData.obstacles.length; i++) {
       const o = mapData.obstacles[i];
-      if (o.t === 'bush' || o.t === 'trench' || o.t === 'platform' || o.t === 'ramp' || o.t === 'signboard') continue;
+      if (o.t === 'bush' || o.t === 'trench' || o.t === 'platform' || o.t === 'ramp' || o.t === 'signboard' || o.t === 'tree') continue;
       const t = segRectHitFraction(x1, y1, x2, y2, o);
       if (t == null) continue;
       const hitX = x1 + (x2 - x1) * t;
@@ -1284,7 +1470,8 @@
     radarCtx.fillRect(0, 0, w, h);
 
     for (const obs of mapData.obstacles) {
-      if (obs.t === 'bush') radarCtx.fillStyle = 'rgba(65,140,55,0.65)';
+      if (obs.t === 'roof' || obs.t === 'signboard') continue;
+      if (obs.t === 'bush' || obs.t === 'tree') radarCtx.fillStyle = 'rgba(55,145,55,0.75)';
       else if (obs.t === 'trench') radarCtx.fillStyle = 'rgba(120,90,55,0.7)';
       else if (obs.t === 'platform' || obs.t === 'ramp') radarCtx.fillStyle = 'rgba(100,175,215,0.65)';
       else if (obs.t === 'house') radarCtx.fillStyle = 'rgba(210,180,125,0.85)';
@@ -1343,8 +1530,14 @@
     if (!renderer || !scene || !mapData) return;
     const tSec = now * 0.001;
 
-    // Wind sway & dust drift
-    for (const b of bushes) b.rotation.z = Math.sin(tSec * 1.7 + b.userData.phase) * 0.035;
+    // Wind sway on bushes, palm fronds, and trees + drifting desert dust
+    for (const b of bushes) b.rotation.z = Math.sin(tSec * 1.7 + b.userData.phase) * 0.032;
+    for (const tr of trees) {
+      if (tr.userData.crown) {
+        tr.userData.crown.rotation.z = Math.sin(tSec * 1.15 + tr.userData.phase) * 0.028;
+        tr.userData.crown.rotation.x = Math.cos(tSec * 0.9 + tr.userData.phase) * 0.018;
+      }
+    }
     if (dustParticles) {
       const arr = dustParticles.geometry.attributes.position.array;
       for (let i = 0; i < arr.length; i += 3) {
@@ -1375,21 +1568,24 @@
       waypointBeacon.rotation.y = tSec * 1.5;
     }
 
-    // Local camera & 60FPS silky smooth position interpolation!
+    // Local camera & 60FPS silky smooth stance interpolation (Stand / Sprint / Crouch / Low Prone Crawl!)
     let localP = latestPlayers.find(p => p.id === localPlayerId);
     const isSpectating = !localP || !localP.al;
     let camTarget = (localP && localP.al) ? localP : latestPlayers.find(p => p.al && p.cn) || localP;
 
     let speedMoved = 0;
     let isSprinting = false;
+    let localStance = 0;
     if (camTarget) {
       const targetGroundY = typeof camTarget.z === 'number'
         ? camTarget.z
         : surfaceHeight(camTarget.x, camTarget.y, smoothCamY);
-      const targetEyeH = camTarget.st === 2 ? 10.5 : (camTarget.st === 1 ? 20.5 : 32.5);
-      isSprinting = !!camTarget.sp;
+      localStance = camTarget.st || 0;
+      // Dramatic, realistic eye-height contrast: Standing 32.5, Crouching 20.0, Prone belly-crawl 7.5!
+      const targetEyeH = localStance === 2 ? 7.5 : (localStance === 1 ? 20.0 : 32.5);
+      isSprinting = !!camTarget.sp && localStance === 0;
 
-      if (!camInitialized || Math.hypot(camTarget.x - smoothCamX, camTarget.y - smoothCamZ) > 200) {
+      if (!camInitialized || Math.hypot(camTarget.x - smoothCamX, camTarget.y - smoothCamZ) > 240) {
         smoothCamX = camTarget.x;
         smoothCamZ = camTarget.y;
         smoothCamY = targetGroundY;
@@ -1401,14 +1597,19 @@
         smoothCamX += (camTarget.x - smoothCamX) * lerpF;
         smoothCamZ += (camTarget.y - smoothCamZ) * lerpF;
         smoothCamY += (targetGroundY - smoothCamY) * Math.min(1.0, dt * 15.0);
-        smoothEyeH += (targetEyeH - smoothEyeH) * Math.min(1.0, dt * 12.0);
+        smoothEyeH += (targetEyeH - smoothEyeH) * Math.min(1.0, dt * 10.0);
 
         if (localP && localP.al) {
           const moved = Math.hypot(smoothCamX - prevX, smoothCamZ - prevZ);
           speedMoved = moved / Math.max(dt, 0.008);
-          if (moved > 0.12) {
-            window.DeltaAudio3D.updateFootsteps(moved, localP.st || 0, isSprinting);
-            walkBobPhase += moved * (isSprinting ? 0.16 : 0.13);
+          if (moved > 0.08) {
+            window.DeltaAudio3D.updateFootsteps(moved, localStance, isSprinting);
+            if (localStance === 2) {
+              crawlRollPhase += moved * 0.22;
+              walkBobPhase += moved * 0.14;
+            } else {
+              walkBobPhase += moved * (isSprinting ? 0.18 : (localStance === 1 ? 0.11 : 0.13));
+            }
           }
           if (localP.hp < prevLocalHp) {
             damageFlash = Math.min(1.0, damageFlash + 0.55);
@@ -1420,17 +1621,24 @@
         }
       }
 
-      const bobAmp = isSprinting ? 1.35 : ((localP && localP.st === 2) ? 0.35 : 0.85);
-      const bobY = (localP && localP.al && speedMoved > 10) ? Math.sin(walkBobPhase) * bobAmp : 0;
+      const bobAmp = isSprinting ? 1.85 : (localStance === 2 ? 0.55 : (localStance === 1 ? 0.42 : 0.90));
+      const bobY = (localP && localP.al && speedMoved > 8) ? Math.sin(walkBobPhase) * bobAmp : 0;
+      const crawlRoll = (localP && localP.al && localStance === 2 && speedMoved > 6 && !isScoped)
+        ? Math.sin(crawlRollPhase) * 0.042
+        : 0;
 
       if (isSpectating) {
         const yaw = camTarget.a;
+        camera.up.set(0, 1, 0);
         camera.position.set(smoothCamX - Math.cos(yaw) * 90, smoothCamY + 78, smoothCamZ - Math.sin(yaw) * 90);
         camera.lookAt(smoothCamX, smoothCamY + 22, smoothCamZ);
         if (weaponRig) weaponRig.visible = false;
       } else {
         camera.position.set(smoothCamX, smoothCamY + smoothEyeH + bobY, smoothCamZ);
-        const pitchR = Math.max(-0.62, Math.min(0.62, localPitch + recoilAmount * 0.055));
+        // Steep downward pitch (-1.05 rad) allows shooting cleanly DOWN out of 2nd-floor windows!
+        const pitchR = Math.max(-1.05, Math.min(0.85, localPitch + recoilAmount * 0.05));
+        // Apply realistic subtle roll tilt when crawling prone on the ground
+        camera.up.set(-Math.sin(localYaw) * Math.sin(crawlRoll), Math.cos(crawlRoll), Math.cos(localYaw) * Math.sin(crawlRoll));
         camera.lookAt(
           smoothCamX + Math.cos(localYaw) * Math.cos(pitchR) * 100,
           (smoothCamY + smoothEyeH + bobY) + Math.sin(pitchR) * 100,
@@ -1442,26 +1650,37 @@
       updateCompass(isSpectating ? camTarget.a : localYaw, localP);
     }
 
-    // Smooth FOV for Scope / Red-Dot / Sprint!
-    const targetFov = isScoped
-      ? (currentWeapon === 'sniper' ? 18 : (currentWeapon === 'assault' ? 44 : 52))
-      : (isSprinting ? 78 : 72);
-    if (Math.abs(camera.fov - targetFov) > 0.1) {
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
+    // Variable Ultra-High-Power Sniper Scope FOV (4x / 8x / 14x / 20x!) + Sprint FOV punch!
+    let targetFov = isSprinting ? 79 : (localStance === 2 ? 68 : 72);
+    if (isScoped) {
+      if (currentWeapon === 'sniper') {
+        targetFov = sniperZoom >= 20 ? 3.8 : (sniperZoom >= 14 ? 5.4 : (sniperZoom >= 8 ? 9.5 : 18.0));
+      } else if (currentWeapon === 'assault') {
+        targetFov = 42;
+      } else {
+        targetFov = 50;
+      }
+    }
+    if (Math.abs(camera.fov - targetFov) > 0.08) {
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 15);
       camera.updateProjectionMatrix();
     }
 
-    // First-person weapon sway, sprint tilt, recoil & knife slash
+    // First-person weapon stance posture: Upright / Tactical Sprint Carry / Tight Crouch / Canted Prone Crawl!
     recoilAmount = Math.max(0, recoilAmount - dt * 5.8);
     knifeSlashProgress = Math.max(0, knifeSlashProgress - dt * 5.0);
     muzzleTimer = Math.max(0, muzzleTimer - dt);
 
     if (weaponRig && weaponRig.visible) {
-      const swayX = Math.sin(walkBobPhase * 0.5) * (isSprinting ? 0.032 : 0.015);
-      const swayY = Math.abs(Math.cos(walkBobPhase * 0.5)) * (isSprinting ? -0.028 : -0.014) + Math.sin(tSec * 2.2) * 0.004;
-      weaponRig.position.set(swayX, swayY, recoilAmount * 0.13);
-      weaponRig.rotation.x = recoilAmount * 0.16 + (isSprinting ? -0.14 : 0);
-      weaponRig.rotation.y = isSprinting ? 0.22 : 0;
+      const swayX = Math.sin(walkBobPhase * 0.5) * (isSprinting ? 0.044 : (localStance === 2 ? 0.024 : 0.014));
+      const swayY = Math.abs(Math.cos(walkBobPhase * 0.5)) * (isSprinting ? -0.036 : (localStance === 2 ? -0.018 : -0.013)) + Math.sin(tSec * 2.2) * 0.004;
+      const stanceOffX = isSprinting ? -0.065 : (localStance === 1 ? -0.032 : (localStance === 2 ? -0.05 : 0));
+      const stanceOffY = isSprinting ? -0.04 : (localStance === 1 ? 0.015 : (localStance === 2 ? -0.048 : 0));
+
+      weaponRig.position.set(swayX + stanceOffX, swayY + stanceOffY, recoilAmount * 0.13);
+      weaponRig.rotation.x = recoilAmount * 0.16 + (isSprinting ? -0.18 : (localStance === 2 ? -0.06 : 0));
+      weaponRig.rotation.y = isSprinting ? 0.34 : (localStance === 2 ? 0.14 : 0);
+      weaponRig.rotation.z = localStance === 2 ? (0.28 + Math.sin(crawlRollPhase) * 0.08) : (localStance === 1 ? 0.05 : 0);
 
       const kMesh = weaponMeshes.knife;
       if (kMesh && kMesh.visible) {
@@ -1485,15 +1704,16 @@
       }
     }
 
-    // Update 3D Spec-Ops Soldiers with smooth 60FPS interpolation & precision crosshair lock!
+    // Update 3D Spec-Ops Soldiers with distinct Stand / Sprint / Crouch / Prone-Crawl animations + Sniper Rangefinder!
     const seenIds = new Set();
     const visibleEnemies = [];
     const projVec = new THREE.Vector3();
     let crosshairLockedOnEnemy = false;
+    let scopedTargetRangeM = null;
 
     const localEyeZ = localP
-      ? (typeof localP.z === 'number' ? localP.z : smoothCamY) + (localP.st === 2 ? 10 : (localP.st === 1 ? 20 : 32))
-      : smoothCamY + 32;
+      ? (typeof localP.z === 'number' ? localP.z : smoothCamY) + (localP.st === 2 ? 7.5 : (localP.st === 1 ? 20 : 32.5))
+      : smoothCamY + 32.5;
 
     for (const p of latestPlayers) {
       seenIds.add(p.id);
@@ -1514,7 +1734,7 @@
         ud.nameEl.textContent = p.n;
       }
       const targetY = typeof p.z === 'number' ? p.z : surfaceHeight(p.x, p.y, ud.sy);
-      if (!ud.initialized || Math.hypot(p.x - ud.sx, p.y - ud.sz) > 200) {
+      if (!ud.initialized || Math.hypot(p.x - ud.sx, p.y - ud.sz) > 220) {
         ud.sx = p.x; ud.sy = targetY; ud.sz = p.y; ud.sYaw = p.a;
         ud.initialized = true;
       } else {
@@ -1529,7 +1749,7 @@
         ud.sYaw += da * lf;
 
         const moved = Math.hypot(ud.sx - prevX, ud.sz - prevZ);
-        if (moved > 0.08 && p.al) ud.stride += moved * 0.24;
+        if (moved > 0.08 && p.al) ud.stride += moved * (p.sp ? 0.30 : 0.22);
         else ud.stride *= 0.9;
       }
 
@@ -1547,17 +1767,17 @@
         ud.deadTilt = 0;
       }
 
-      // Full 3D Line of Sight (supports 2nd-floor rooftop battles!) & stealth concealment
+      // Full 3D Line of Sight (supports 2nd-floor windows & long-range 20x sniping!)
       let visible = true;
       let opacity = 1.0;
       if (!isSpectating && localP) {
-        const targetEyeZ = targetY + (p.st === 2 ? 9 : (p.st === 1 ? 19 : 28));
+        const targetEyeZ = targetY + (p.st === 2 ? 8 : (p.st === 1 ? 19 : 28));
         if (!hasLineOfSight(localP.x, localP.y, p.x, p.y, localEyeZ, targetEyeZ)) {
           visible = false;
         } else if (p.hd && !p.rv) {
           const dist = Math.hypot(p.x - localP.x, p.y - localP.y);
-          if (dist > 125) visible = false;
-          else opacity = Math.max(0.2, Math.min(0.85, (125 - dist) / 55));
+          if (dist > 135) visible = false;
+          else opacity = Math.max(0.25, Math.min(0.85, (135 - dist) / 55));
         }
       }
 
@@ -1570,33 +1790,39 @@
       if (visible) {
         visibleEnemies.push(p);
 
-        // Smooth 3-stance posture (Standing / Crouching / Prone!)
+        // Distinct 3D Opponent Animations: Standing / Athletic Sprint / Bent Crouch / Belly-Down Prone Crawl!
         const isProne = p.st === 2;
         const isCrouch = p.st === 1;
+        const oppSprint = !!p.sp && !isProne && !isCrouch;
         ud.proneLerp += ((isProne ? 1 : 0) - ud.proneLerp) * Math.min(1, dt * 10);
-        ud.bodyRoot.rotation.z = -ud.proneLerp * (Math.PI * 0.44);
-        ud.bodyRoot.position.y = ud.proneLerp * 5.5;
-        ud.upper.position.y += ((isCrouch ? 9.8 : 14.8) - ud.upper.position.y) * Math.min(1, dt * 12);
+        ud.bodyRoot.rotation.z = -ud.proneLerp * (Math.PI * 0.47);
+        ud.bodyRoot.position.y = ud.proneLerp * 4.6;
+        ud.upper.position.y += ((isCrouch ? 9.2 : 14.8) - ud.upper.position.y) * Math.min(1, dt * 12);
+        ud.upper.rotation.z = isProne ? 0.25 : (oppSprint ? -0.14 : (isCrouch ? -0.18 : 0));
 
-        const swing = isProne ? 0 : Math.sin(ud.stride) * 0.58;
-        ud.leftLeg.rotation.z = swing;
-        ud.rightLeg.rotation.z = -swing;
+        const swingAmp = isProne ? 0.16 : (oppSprint ? 0.78 : (isCrouch ? 0.34 : 0.52));
+        const swing = Math.sin(ud.stride) * swingAmp;
+        ud.leftLeg.rotation.z = swing + (isCrouch ? 0.35 : 0);
+        ud.rightLeg.rotation.z = -swing + (isCrouch ? -0.22 : 0);
         ud.rifle.scale.x = p.w === 'sniper' ? 1.38 : (p.w === 'knife' ? 0.36 : (p.w === 'pistol' ? 0.58 : 1.0));
 
-        // Project enemy center chest & head to screen for exact precision Crosshair Lock!
-        const chestH = isProne ? 9 : (isCrouch ? 19 : 25);
-        const headH = isProne ? 11 : (isCrouch ? 25 : 34);
+        // Project enemy center chest & head for Crosshair Lock & Sniper Laser Rangefinder!
+        const chestH = isProne ? 8 : (isCrouch ? 19 : 25);
+        const headH = isProne ? 10 : (isCrouch ? 25 : 34);
         for (const hOff of [chestH, headH]) {
           projVec.set(ud.sx, ud.sy + hOff, ud.sz);
           projVec.project(camera);
           if (projVec.z < 1.0 && Math.abs(projVec.x) < 0.082 && Math.abs(projVec.y) < 0.12) {
             crosshairLockedOnEnemy = true;
+            if (localP) {
+              scopedTargetRangeM = Math.round(Math.hypot(p.x - localP.x, p.y - localP.y) * 0.08);
+            }
             break;
           }
         }
 
         // Project callsign + HP bar above helmet
-        projVec.set(ud.sx, ud.sy + (isProne ? 18 : (isCrouch ? 35 : 44)), ud.sz);
+        projVec.set(ud.sx, ud.sy + (isProne ? 17 : (isCrouch ? 34 : 44)), ud.sz);
         projVec.project(camera);
         if (projVec.z < 1.0 && Math.abs(projVec.x) <= 1.08 && Math.abs(projVec.y) <= 1.08) {
           const sx = (projVec.x * 0.5 + 0.5) * window.innerWidth;
@@ -1617,6 +1843,10 @@
 
     if (crosshairEl) {
       crosshairEl.classList.toggle('locked', crosshairLockedOnEnemy);
+    }
+    if (isScoped && currentWeapon === 'sniper' && scopeRangeEl) {
+      scopeRangeEl.textContent = scopedTargetRangeM != null ? `TGT ${scopedTargetRangeM}m` : 'RNG ---m';
+      scopeRangeEl.style.color = scopedTargetRangeM != null ? '#ff5252' : '#ffd54f';
     }
 
     for (const [id, mesh] of soldierMap.entries()) {
@@ -1712,9 +1942,13 @@
       waypointBeacon = g;
     },
 
-    updateLook(yaw, pitch, weapon, scoped) {
+    updateLook(yaw, pitch, weapon, scoped, zoomLevel) {
       localYaw = yaw;
       localPitch = pitch;
+      if (typeof zoomLevel === 'number' && zoomLevel >= 4) {
+        sniperZoom = zoomLevel;
+        if (scopeBadgeEl) scopeBadgeEl.textContent = `${sniperZoom}.0x MIL-DOT`;
+      }
       if (weapon && weapon !== currentWeapon) {
         setActiveWeaponMesh(weapon);
         window.DeltaAudio3D.playWeaponSwitch();
@@ -1742,7 +1976,7 @@
 
       const lp = latestPlayers.find(p => p.id === localPlayerId);
       if (lp && lp.n) localPlayerName = lp.n;
-      handleEvents(snap.events, lp ? lp.x : 1200, lp ? lp.y : 900, localYaw);
+      handleEvents(snap.events, lp ? lp.x : 2200, lp ? lp.y : 1700, localYaw);
     },
 
     unlockAudio() { window.DeltaAudio3D.unlock(); },

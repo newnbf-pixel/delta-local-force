@@ -15,40 +15,54 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  group('Expanded 2400x1800 Enterable 2-Story Buildings, Signboard & Multi-IP QR', () {
-    test('HQ building is enterable on ground floor, climbable to 2nd floor, has Arabic signboard, trenches dip, bushes hide', () {
+  group('Expanded 4400x3400 Open World, Beyond-Wall Gates, Windowed Buildings & Trees', () {
+    test('HQ has shooting windows, indoor stealth, signboard, palm trees, and open compound gates to roam outside', () {
       const map = GameMap.desertOutpost;
-      expect(map.width, 2400);
-      expect(map.height, 1800);
+      expect(map.width, 4400);
+      expect(map.height, 3400);
 
       // Signboard «ميدان نواف فراج العنزي» mounted on HQ
       final signboards = map.obstacles.where((o) => o.type == ObstacleType.signboard).toList();
       expect(signboards.isNotEmpty, isTrue);
       expect(signboards.first.label, 'ميدان نواف فراج العنزي');
 
-      // HQ West exterior wall (x: 1020..1038) blocks ground-floor horizontal LOS, but NOT 2nd-floor LOS above it
-      final baseWall = map.terrainHeight(1025, 900);
-      expect(map.hasLineOfSight(960, 900, 1100, 900, z1: baseWall + 26, z2: baseWall + 26), isFalse);
-      expect(map.hasLineOfSight(960, 900, 1100, 900, z1: baseWall + 82, z2: baseWall + 82), isTrue);
-      expect(map.firstBulletObstacleHit(960, 900, 1100, 900, z1: baseWall + 24, z2: baseWall + 24), isNotNull);
+      // Realistic Date Palm & Acacia trees exist
+      final trees = map.obstacles.where((o) => o.type == ObstacleType.tree).toList();
+      expect(trees.length, greaterThanOrEqualTo(20));
 
-      // Multi-story central HQ at (1200, 900):
-      // Walking inside ground floor keeps player at ground elevation; standing on 2nd floor keeps +56!
-      final baseCenter = map.terrainHeight(1200, 900);
-      expect(map.surfaceHeight(1200, 900, currentZ: baseCenter), closeTo(baseCenter, 0.01));
-      expect(map.surfaceHeight(1200, 900, currentZ: baseCenter + 56), closeTo(baseCenter + 56, 0.01));
-      // Stepping off top of West staircase ramp (x=1018) onto 2nd floor is unobstructed
-      final topRampZ = map.surfaceHeight(1018, 900, currentZ: baseCenter + 52);
+      // Players can walk freely OUT through the South Compound Gate (x=2200, y=2580 -> outer desert y=3000!)
+      final (gateX, gateY) = map.resolvePlayerPosition(2200, 2585, 17.5, playerZ: map.terrainHeight(2200, 2585));
+      expect(gateX, closeTo(2200, 1.0));
+      expect(gateY, closeTo(2585, 1.0));
+      final (outX, outY) = map.resolvePlayerPosition(550, 1700, 17.5, playerZ: map.terrainHeight(550, 1700));
+      expect(outX, closeTo(550, 1.0));
+      expect(outY, closeTo(1700, 1.0));
+
+      // Multi-story central HQ at (2200, 1700): ground floor enterable + 2nd-floor sniper window LOS downward!
+      final baseCenter = map.terrainHeight(2200, 1700);
+      expect(map.isInsideBuilding(2200, 1700), isTrue);
+      expect(map.surfaceHeight(2200, 1700, currentZ: baseCenter), closeTo(baseCenter, 0.01));
+      expect(map.surfaceHeight(2200, 1700, currentZ: baseCenter + 56), closeTo(baseCenter + 56, 0.01));
+
+      // Shooting DOWN through the 2nd-floor South open window bay (x=2110, eye z=base+56+32=88) to outdoor courtyard (x=2110, y=2020, z=base+24)!
+      final southOutBase = map.terrainHeight(2110, 2020);
+      expect(
+        map.hasLineOfSight(2110, 1790, 2110, 2020, z1: baseCenter + 88, z2: southOutBase + 24),
+        isTrue,
+      );
+
+      // Stepping off top of West staircase ramp (x=2018) onto 2nd floor is unobstructed
+      final topRampZ = map.surfaceHeight(2018, 1700, currentZ: baseCenter + 52);
       expect(topRampZ, greaterThan(baseCenter + 52));
-      final (rx, _) = map.resolvePlayerPosition(1030, 900, 15, playerZ: topRampZ);
-      expect(rx, closeTo(1030, 0.1));
+      final (rx, _) = map.resolvePlayerPosition(2030, 1700, 15, playerZ: topRampZ);
+      expect(rx, closeTo(2030, 0.1));
 
-      // North trench at (860..1540, 425..499) lowers surfaceHeight by -16
-      final baseTrench = map.terrainHeight(1200, 460);
-      expect(map.surfaceHeight(1200, 460), closeTo(baseTrench - 16, 0.01));
+      // North trench at (1860..2540, 1225..1299) lowers surfaceHeight by -16
+      final baseTrench = map.terrainHeight(2200, 1260);
+      expect(map.surfaceHeight(2200, 1260), closeTo(baseTrench - 16, 0.01));
 
-      // Oasis bush at (420..520, 630..714) is a hiding spot
-      expect(map.isInsideHidingSpot(460, 670), isTrue);
+      // Oasis bush at (1420..1520, 1430..1514) is a hiding spot
+      expect(map.isInsideHidingSpot(1460, 1470), isTrue);
     });
 
     test('multi-IP QR invite payload round-trips all candidate IPs cleanly', () {

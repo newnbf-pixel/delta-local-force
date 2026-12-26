@@ -177,7 +177,7 @@ class AppStrings {
   String get stanceCrouch => t('انحناء', 'Crouch');
   String get stanceProne => t('انبطاح', 'Prone');
   String get hiddenBadge => t('مختبئ', 'HIDDEN');
-  String get scopeBtn => t('منظار 4x', '4x Scope');
+  String get scopeBtn => t('منظار', 'Scope');
   String get aimSightBtn => t('تصويب 2x', '2x Sight');
   String get fireBtn => t('إطلاق', 'FIRE');
   String get aliveLabel => t('أحياء', 'Alive');
@@ -211,8 +211,8 @@ class AppStrings {
   String get clearWaypoint => t('مسح الهدف', 'Clear Waypoint');
   String get battlePlanLabel => t('خطة اللعب النشطة', 'Active Battle Plan');
   List<String> get battlePlans => isArabic
-      ? ['هجوم مباشر', 'قناصة من المرتفعات', 'تسلل عبر الخنادق', 'جمع الجوائز والنقاط']
-      : ['Direct Assault', 'High-Ground Sniping', 'Trench Ambush', 'Collect Rewards'];
+      ? ['هجوم مباشر', 'قناصة من النوافذ العليا', 'خروج خارج السور للقنص', 'جمع الجوائز والنقاط']
+      : ['Direct Assault', '2nd-Floor Window Sniping', 'Beyond-Wall Flanking', 'Collect Rewards'];
 
   String get pausedTitle => t('تم إيقاف اللعبة مؤقتًا', 'Game Paused');
   String get resumeBtn => t('متابعة اللعب', 'Resume Play');
@@ -241,9 +241,9 @@ class AppStrings {
   String mapName(String mapId) {
     switch (mapId) {
       case 'desert_outpost':
-        return t('ميدان نواف فراج العنزي (الوادي والقرية)', 'Nawaf Farraj Al-Enazi Arena (Desert)');
+        return t('ميدان نواف فراج العنزي (عالم مفتوح)', 'Nawaf Farraj Al-Enazi Open World');
       case 'old_depot':
-        return t('الميناء الصناعي والمباني المزدوجة', 'Industrial Port & 2-Story HQ');
+        return t('الميناء الصناعي والمباني المفتوحة', 'Industrial Port Open World');
       default:
         return mapId;
     }
@@ -253,13 +253,13 @@ class AppStrings {
     switch (mapId) {
       case 'desert_outpost':
         return t(
-          'مبانٍ قابلة للدخول من دورين بسلالم صعود ومقاومة من الأسطح، لافتة ميدان نواف فراج العنزي، خنادق وجوائز.',
-          'Enterable 2-story buildings with stairs & rooftop defense, Nawaf Al-Enazi HQ signboard, trenches & rewards.',
+          'عالم مفتوح ضخم يتجاوز السور عبر 4 بوابات، مبانٍ من دورين بنوافذ قنص وتخفي داخلي، نخيل وأشجار صحراوية، ولافتة ميدان نواف فراج العنزي.',
+          'Vast 4400x3400 open desert beyond 4 compound gates, 2-story windowed stealth buildings, palm & acacia trees, and HQ signboard.',
         );
       case 'old_depot':
         return t(
-          'مبنى قيادة من دورين قابل للدخول بسلالم جانبية، مستودعات، حاويات شحن، وخنادق حماية.',
-          'Enterable 2-story HQ & barracks with stairs, warehouses, cargo lanes & trenches.',
+          'ميناء مفتوح ببوابات خارجية، مباني قيادة بنوافذ علوية للتخفي والقنص، أشجار صنوبر، وحاويات شحن.',
+          'Expansive harbor with outer gates, 2-story windowed command hangars, pine trees & cargo yards.',
         );
       default:
         return '';

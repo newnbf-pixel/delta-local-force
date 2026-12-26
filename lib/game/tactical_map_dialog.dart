@@ -256,6 +256,8 @@ class _FullTacticalMapPainter extends CustomPainter {
         ObstacleType.platform => const Color(0xCC4FC3F7),
         ObstacleType.ramp => const Color(0x9929B6F6),
         ObstacleType.signboard => const Color(0xFFFFD54F),
+        ObstacleType.tree => const Color(0xCC2E7D32),
+        ObstacleType.roof => const Color(0x44B0A084),
       };
       canvas.drawRect(
         Rect.fromLTWH(obs.x * sx, obs.y * sy, math.max(2, obs.width * sx), math.max(2, obs.height * sy)),

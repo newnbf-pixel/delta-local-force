@@ -54,12 +54,12 @@ class _SimPlayer {
   });
 
   double get eyeHeight => stance == PlayerStance.prone
-      ? 11.0
-      : (stance == PlayerStance.crouching ? 21.0 : 32.0);
+      ? 7.5
+      : (stance == PlayerStance.crouching ? 20.0 : 32.5);
 
   double get bodyHeight => stance == PlayerStance.prone
-      ? 14.0
-      : (stance == PlayerStance.crouching ? 27.0 : 40.0);
+      ? 11.5
+      : (stance == PlayerStance.crouching ? 26.0 : 40.0);
 
   PlayerSnapshot toSnapshot() => PlayerSnapshot(
         id: id,
@@ -145,17 +145,17 @@ class _SimPickup {
 }
 
 /// Authoritative game simulation engine with:
-/// - Enterable 2-story 3D elevation & staircase physics
-/// - Instant precision 3D hitscan ballistics (razor-sharp mobile aiming + headshots!)
-/// - Realistic AI vision cone (130 deg FOV, reaction delay, no psychic hiding!)
+/// - Expansive 4400x3400 open world & enterable 2-story windowed stealth buildings
+/// - Instant precision 3D hitscan ballistics (razor-sharp mobile aiming + headshots + 2800 sniper range!)
+/// - Fair, balanced AI (1.1s+ acquisition delay, human aim dispersion, indoor window stealth)
 /// - Endless open play (no time limit, respawns, pickups, scoring, pause, manual finish)
 class GameSimulationEngine {
   static const double playerRadius = 17.5;
-  static const double bulletHitRadius = 25.0; // Crisp reliable mobile FPS hit registration
-  static const double baseMoveSpeed = 205.0;
-  static const double sprintFactor = 1.32;
-  static const double crouchSpeedFactor = 0.65;
-  static const double proneSpeedFactor = 0.36;
+  static const double bulletHitRadius = 25.0;
+  static const double baseMoveSpeed = 215.0;
+  static const double sprintFactor = 1.44; // Fast athletic sprint when standing
+  static const double crouchSpeedFactor = 0.58; // Quiet stealth crouch
+  static const double proneSpeedFactor = 0.27; // Slow realistic army-crawl when prone
   static const double countdownDuration = 3.0;
   static const double pickupRadius = 36.0;
 
@@ -404,8 +404,10 @@ class GameSimulationEngine {
       p.z = targetZ;
 
       final inBushOrTrench = map.isInsideHidingSpot(p.x, p.y);
-      p.hidden = (inBushOrTrench && (p.stance != PlayerStance.standing || mag < 0.2)) ||
-          (p.stance == PlayerStance.prone && mag < 0.15);
+      final inBuilding = map.isInsideBuilding(p.x, p.y);
+      p.hidden = inBuilding ||
+          (inBushOrTrench && (p.stance != PlayerStance.standing || mag < 0.25)) ||
+          (p.stance == PlayerStance.prone && mag < 0.35);
 
       for (final pk in _pickups) {
         if (!pk.active) continue;
@@ -491,37 +493,42 @@ class GameSimulationEngine {
     ));
   }
 
-  /// Realistic Tactical AI:
-  /// - Uses a natural 130-degree forward vision cone (NO psychic 360-degree sensing!)
-  /// - Only reacts to targets behind them if alerted by nearby gunshots or taking damage
-  /// - Does NOT automatically crouch/hide when spotting the player — fights boldly in the open!
+  /// Fair, Balanced Tactical AI:
+  /// - Natural 120-degree forward vision cone (NO psychic awareness!)
+  /// - 1.10s-1.55s human target acquisition & aim-up delay before first shot (NO instant snap-fire!)
+  /// - Respects indoor building & 2nd-floor window concealment so players can snipe safely from inside!
+  /// - Realistic human aim dispersion & fair fire rhythm so player & AI have equal tactical opportunity!
   void _updateBotAi(_SimPlayer bot, double dt) {
     bot.aiDecisionTimer -= dt;
     if (bot.aiDecisionTimer <= 0) {
-      bot.aiDecisionTimer = 0.8 + _rng.nextDouble() * 1.2;
+      bot.aiDecisionTimer = 1.0 + _rng.nextDouble() * 1.4;
       bot.aiStrafeDir = _rng.nextBool() ? 1.0 : -1.0;
-      bot.aiAimJitter = (_rng.nextDouble() - 0.5) * 0.14;
+      bot.aiAimJitter = (_rng.nextDouble() - 0.5) * 0.34;
     }
 
     _SimPlayer? target;
     double bestDist = double.infinity;
-    const double halfFovRad = 1.13; // ~65 deg half-angle = 130 deg natural human vision cone
+    const double halfFovRad = 1.05; // ~120 deg natural human vision cone
 
     for (final other in _players.values) {
       if (other.id == bot.id || !other.alive || !other.connected) continue;
       final dx = other.x - bot.x;
       final dy = other.y - bot.y;
       final dist = math.sqrt(dx * dx + dy * dy);
-      if (dist > 720) continue;
+      if (dist > 640) continue;
 
-      // Respect stealth hiding in bushes/prone/buildings
+      // True Indoor / Window Stealth: enemies outside do NOT detect players hidden inside buildings/windows!
+      final otherInside = map.isInsideBuilding(other.x, other.y);
+      if (otherInside && dist > 95) continue;
+
+      // Respect stealth hiding in bushes, trenches, and prone crawl
       if (other.hidden && other.revealTimer <= 0 && dist > 110) continue;
 
-      // Forward vision cone check! Bots can't see behind their back unless recently alerted by gunfire/hit!
+      // Forward vision cone check! Bots can't see behind their back unless recently alerted nearby
       final toOther = math.atan2(dy, dx);
       final angleDiff = _normalizeAngle(toOther - bot.angle).abs();
       final isAlertedToThis = bot.aiAlertTimer > 0 && bot.aiAlertTargetId == other.id;
-      if (angleDiff > halfFovRad && !isAlertedToThis && dist > 68) {
+      if (angleDiff > halfFovRad && !isAlertedToThis && dist > 64) {
         continue;
       }
 
@@ -543,12 +550,12 @@ class GameSimulationEngine {
     }
 
     if (target != null) {
-      // Natural human reaction pause (~0.4s) when first spotting a target
+      // Natural human acquisition pause (1.1s - 1.55s) when spotting a target so the player has a fair chance!
       if (bot.aiAlertTargetId != target.id) {
         bot.aiAlertTargetId = target.id;
-        bot.aiReactionTimer = 0.42;
+        bot.aiReactionTimer = 1.10 + _rng.nextDouble() * 0.45;
       }
-      bot.aiAlertTimer = 4.0;
+      bot.aiAlertTimer = 3.2;
       if (bot.aiReactionTimer > 0) {
         bot.aiReactionTimer = math.max(0, bot.aiReactionTimer - dt);
       }
@@ -556,42 +563,43 @@ class GameSimulationEngine {
       final dx = target.x - bot.x;
       final dy = target.y - bot.y;
       final desiredAngle = math.atan2(dy, dx) + bot.aiAimJitter;
-      final dz = (target.z + target.bodyHeight * 0.65) - (bot.z + bot.eyeHeight);
-      final desiredPitch = math.atan2(dz, math.max(10.0, bestDist)).clamp(-0.5, 0.5);
+      final dz = (target.z + target.bodyHeight * 0.60) - (bot.z + bot.eyeHeight);
+      final desiredPitch = math.atan2(dz, math.max(10.0, bestDist)).clamp(-0.85, 0.75);
 
+      // Realistic human turning speed (no instant 180-degree snap!)
       final turnStep = _normalizeAngle(desiredAngle - bot.angle);
-      final newAngle = bot.angle + turnStep.clamp(-3.0 * dt, 3.0 * dt);
+      final newAngle = bot.angle + turnStep.clamp(-2.0 * dt, 2.0 * dt);
 
       WeaponType chosenWeapon;
       double mx = 0;
       double my = 0;
 
-      if (bestDist < 74) {
+      if (bestDist < 72) {
         chosenWeapon = WeaponType.knife;
-        mx = math.cos(desiredAngle);
-        my = math.sin(desiredAngle);
-      } else if (bestDist < 200) {
+        mx = math.cos(desiredAngle) * 0.85;
+        my = math.sin(desiredAngle) * 0.85;
+      } else if (bestDist < 190) {
         chosenWeapon = WeaponType.shotgun;
         final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
-        mx = math.cos(strafe) * 0.8;
-        my = math.sin(strafe) * 0.8;
-      } else if (bestDist < 480) {
+        mx = math.cos(strafe) * 0.75;
+        my = math.sin(strafe) * 0.75;
+      } else if (bestDist < 470) {
         chosenWeapon = bot.colorIndex % 2 == 0 ? WeaponType.assault : WeaponType.smg;
         final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
-        mx = math.cos(strafe) * 0.7 + math.cos(desiredAngle) * 0.25;
-        my = math.sin(strafe) * 0.7 + math.sin(desiredAngle) * 0.25;
+        mx = math.cos(strafe) * 0.65 + math.cos(desiredAngle) * 0.22;
+        my = math.sin(strafe) * 0.65 + math.sin(desiredAngle) * 0.22;
       } else {
-        chosenWeapon = WeaponType.sniper;
+        chosenWeapon = WeaponType.assault;
         final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
-        mx = math.cos(strafe) * 0.45;
-        my = math.sin(strafe) * 0.45;
+        mx = math.cos(strafe) * 0.45 + math.cos(desiredAngle) * 0.35;
+        my = math.sin(strafe) * 0.45 + math.sin(desiredAngle) * 0.35;
       }
 
       final aimErr = _normalizeAngle(desiredAngle - newAngle).abs();
+      // Measured burst firing only after full acquisition delay & aligned aim
       final shouldFire =
-          bot.aiReactionTimer <= 0 && aimErr < 0.22 && _rng.nextDouble() < 0.45;
+          bot.aiReactionTimer <= 0 && aimErr < 0.20 && _rng.nextDouble() < 0.30;
 
-      // Stay standing and fighting boldly — NO automatic hiding!
       bot.lastInput = PlayerInput(
         moveX: mx,
         moveY: my,
@@ -604,17 +612,17 @@ class GameSimulationEngine {
       return;
     }
 
-    // Patrol open lanes, houses, and platforms naturally (standing!)
+    // Patrol compound lanes, open gates, and outer desert areas naturally!
     final wdx = bot.aiWaypointX - bot.x;
     final wdy = bot.aiWaypointY - bot.y;
     final wDist = math.sqrt(wdx * wdx + wdy * wdy);
-    if (wDist < 54 || (bot.aiDecisionTimer < 0.05 && _rng.nextDouble() < 0.22)) {
+    if (wDist < 58 || (bot.aiDecisionTimer < 0.05 && _rng.nextDouble() < 0.20)) {
       _pickNewBotWaypoint(bot);
     }
 
     final moveAngle = math.atan2(wdy, wdx);
     final turnStep = _normalizeAngle(moveAngle - bot.angle);
-    final newAngle = bot.angle + turnStep.clamp(-2.5 * dt, 2.5 * dt);
+    final newAngle = bot.angle + turnStep.clamp(-2.2 * dt, 2.2 * dt);
 
     bot.lastInput = PlayerInput(
       moveX: math.cos(moveAngle) * 0.85,
@@ -637,9 +645,12 @@ class GameSimulationEngine {
         return;
       }
     }
+    // Patrol primarily around the compound & outer gates so action stays exciting across the huge world
+    final marginX = map.width > 3000 ? 750.0 : 150.0;
+    final marginY = map.height > 2400 ? 600.0 : 150.0;
     for (var tries = 0; tries < 8; tries++) {
-      final wx = 150 + _rng.nextDouble() * (map.width - 300);
-      final wy = 150 + _rng.nextDouble() * (map.height - 300);
+      final wx = marginX + _rng.nextDouble() * (map.width - marginX * 2);
+      final wy = marginY + _rng.nextDouble() * (map.height - marginY * 2);
       final resolved = map.resolvePlayerPosition(wx, wy, playerRadius + 6, playerZ: bot.z);
       if ((resolved.$1 - wx).abs() < 4 && (resolved.$2 - wy).abs() < 4) {
         bot.aiWaypointX = wx;
@@ -651,7 +662,7 @@ class GameSimulationEngine {
     bot.aiWaypointY = map.height * 0.5;
   }
 
-  /// Precision mobile FPS aim-assist (~4.8 deg) matching the red crosshair lock cone!
+  /// Precision mobile FPS aim-assist for human players (bots NEVER get magnetic aim-assist!)
   (double yaw, double pitch, _SimPlayer? lockedTarget) _resolvePrecisionAim(
     _SimPlayer attacker,
     double rawYaw,
@@ -680,7 +691,7 @@ class GameSimulationEngine {
       final targetChestZ = target.z + target.bodyHeight * 0.62;
       final toPitch = math.atan2(targetChestZ - eyeZ, dist);
       final pitchErr = (toPitch - rawPitch).abs();
-      if (pitchErr > 0.24) continue; // Ensure player is roughly looking at the enemy's floor/elevation!
+      if (pitchErr > 0.36) continue; // Supports steep downward sniping from 2nd-floor windows!
 
       if (map.hasLineOfSight(
         attacker.x,
@@ -702,23 +713,31 @@ class GameSimulationEngine {
   void _performAttack(_SimPlayer attacker) {
     final spec = WeaponSpec.of(attacker.weapon);
     final cdFactor = attacker.boostTimer > 0 ? 0.68 : 1.0;
-    attacker.cooldown = spec.cooldownSec * cdFactor;
-    attacker.revealTimer = 0.9;
+    // Bots fire at a fair, measured human cadence (1.85x slower cooldown than human players)
+    final botCadenceMult = attacker.isBot ? 1.85 : 1.0;
+    attacker.cooldown = spec.cooldownSec * cdFactor * botCadenceMult;
+
+    final shooterInsideBuilding = map.isInsideBuilding(attacker.x, attacker.y);
+    // Shooting from inside a building window keeps your concealed sniper advantage!
+    attacker.revealTimer = shooterInsideBuilding ? 0.0 : 0.75;
 
     if (spec.postShotSlowSec > 0) {
       attacker.postShotSlowTimer = spec.postShotSlowSec;
     }
 
-    // Alert nearby bots within 380 units if a loud non-melee gunshot is fired
-    if (!spec.isMelee) {
+    // Only alert nearby outdoor bots if shooter is in the open (NOT concealed inside a building window!)
+    if (!spec.isMelee && !shooterInsideBuilding) {
       for (final other in _players.values) {
         if (!other.isBot || !other.alive || other.id == attacker.id) continue;
         final dxA = other.x - attacker.x;
         final dyA = other.y - attacker.y;
         final d = math.sqrt(dxA * dxA + dyA * dyA);
-        if (d < 380) {
+        if (d < 290) {
           other.aiAlertTargetId = attacker.id;
-          other.aiAlertTimer = 3.5;
+          other.aiAlertTimer = 3.0;
+          if (other.aiReactionTimer <= 0) {
+            other.aiReactionTimer = 0.75; // Brief turn-and-locate reaction even when alerted!
+          }
         }
       }
     }
@@ -755,7 +774,8 @@ class GameSimulationEngine {
         )) {
           continue;
         }
-        _applyDamage(attacker, target, spec.damage, target.x, target.y, isHeadshot: false);
+        final dmg = attacker.isBot ? spec.damage * 0.6 : spec.damage;
+        _applyDamage(attacker, target, dmg, target.x, target.y, isHeadshot: false);
       }
       return;
     }
@@ -767,7 +787,7 @@ class GameSimulationEngine {
     final muzzleDist = playerRadius + 6.0;
     final startX = attacker.x + math.cos(aimYaw) * muzzleDist;
     final startY = attacker.y + math.sin(aimYaw) * muzzleDist;
-    final startZ = attacker.z + attacker.eyeHeight - 4.0;
+    final startZ = attacker.z + attacker.eyeHeight - 3.5;
 
     _pendingEvents.add(CombatEvent(
       type: 'shot',
@@ -778,13 +798,16 @@ class GameSimulationEngine {
       weaponId: attacker.weapon.id,
     ));
 
-    final stanceSpreadMult = attacker.stance == PlayerStance.standing ? 0.65 : 0.30;
+    final stanceSpreadMult = attacker.stance == PlayerStance.standing ? 0.65 : 0.25;
     final count = spec.pellets;
 
     for (var i = 0; i < count; i++) {
-      final offset = count > 1
-          ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.025
-          : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult;
+      // Bots have realistic human firing dispersion so gunfights are fair & exciting!
+      final botExtraDispersion = attacker.isBot ? (_rng.nextDouble() - 0.5) * 0.17 : 0.0;
+      final offset = (count > 1
+              ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.025
+              : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult) +
+          botExtraDispersion;
       final rayYaw = aimYaw + offset;
       final maxEndX = startX + math.cos(rayYaw) * spec.range;
       final maxEndY = startY + math.sin(rayYaw) * spec.range;
@@ -804,6 +827,8 @@ class GameSimulationEngine {
       _SimPlayer? hitTarget;
       double bestT = wallT ?? 1.01;
       bool isHeadshot = false;
+      // Slightly tighter hitbox against bot bullets so player can dodge/duck behind window sills!
+      final effHitRadius = attacker.isBot ? 18.0 : bulletHitRadius;
 
       for (final target in _players.values) {
         if (target.id == attacker.id || !target.alive || !target.connected) continue;
@@ -814,7 +839,7 @@ class GameSimulationEngine {
           maxEndY,
           target.x,
           target.y,
-          bulletHitRadius,
+          effHitRadius,
         );
         if (t == null || t >= bestT) continue;
 
@@ -824,7 +849,7 @@ class GameSimulationEngine {
         if (rayZAtTarget >= targetBottom && rayZAtTarget <= targetTop) {
           bestT = t;
           hitTarget = target;
-          isHeadshot = rayZAtTarget >= target.z + target.bodyHeight * 0.72;
+          isHeadshot = !attacker.isBot && rayZAtTarget >= target.z + target.bodyHeight * 0.72;
         }
       }
 
@@ -845,7 +870,8 @@ class GameSimulationEngine {
       ));
 
       if (hitTarget != null) {
-        final finalDmg = isHeadshot ? spec.damage * 1.45 : spec.damage;
+        final baseDmg = attacker.isBot ? spec.damage * 0.55 : spec.damage;
+        final finalDmg = isHeadshot ? baseDmg * 1.45 : baseDmg;
         _applyDamage(attacker, hitTarget, finalDmg, endX, endY, isHeadshot: isHeadshot);
       }
     }

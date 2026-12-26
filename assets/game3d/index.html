@@ -64,22 +64,42 @@
     #hitmarker::before { top: 14px; left: 0; width: 32px; height: 3px; }
     #hitmarker::after { left: 14px; top: 0; height: 32px; width: 3px; }
 
-    /* 4x Mil-Dot Sniper Optic */
+    /* Variable High-Power Ballistic Mil-Dot Sniper Optic (4x / 8x / 14x / 20x) */
     #scope-overlay {
       display: none; position: fixed; inset: 0; pointer-events: none;
       background: radial-gradient(circle at center,
-        transparent 0%, transparent 32%, rgba(0,0,0,0.95) 35%, #000 100%);
+        transparent 0%, transparent 36%, rgba(0,0,0,0.96) 39%, #000 100%);
     }
-    #scope-h { position: absolute; top: 50%; left: 0; right: 0; height: 1.5px; background: rgba(20,20,20,0.92); }
-    #scope-v { position: absolute; left: 50%; top: 0; bottom: 0; width: 1.5px; background: rgba(20,20,20,0.92); }
+    #scope-ring {
+      position: absolute; top: 50%; left: 50%;
+      width: 72vmin; height: 72vmin; border-radius: 50%;
+      transform: translate(-50%, -50%);
+      border: 2px solid rgba(105, 240, 174, 0.28);
+      box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.85);
+    }
+    #scope-h { position: absolute; top: 50%; left: 14%; right: 14%; height: 1.4px; background: rgba(12,18,14,0.92); }
+    #scope-v { position: absolute; left: 50%; top: 14%; bottom: 14%; width: 1.4px; background: rgba(12,18,14,0.92); }
+    .mil-h {
+      position: absolute; top: 50%; width: 1.5px; height: 10px;
+      transform: translate(-50%, -50%); background: rgba(15,20,16,0.9);
+    }
+    .mil-v {
+      position: absolute; left: 50%; width: 12px; height: 1.5px;
+      transform: translate(-50%, -50%); background: rgba(15,20,16,0.9);
+    }
     #scope-dot {
-      position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; border-radius: 50%;
+      position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; border-radius: 50%;
       transform: translate(-50%, -50%); background: #ff3b3b; box-shadow: 0 0 8px #ff3b3b;
     }
     #scope-badge {
-      position: absolute; top: 56%; left: 54%;
-      color: #69f0ae; font-family: monospace; font-size: 11px; font-weight: 700;
-      text-shadow: 0 0 4px #000;
+      position: absolute; top: 56%; left: 55%;
+      color: #69f0ae; font-family: monospace; font-size: 12px; font-weight: 800;
+      text-shadow: 0 0 5px #000;
+    }
+    #scope-range {
+      position: absolute; top: 60%; left: 55%;
+      color: #ffd54f; font-family: monospace; font-size: 11px; font-weight: 700;
+      text-shadow: 0 0 5px #000;
     }
 
     /* 2x Tactical Red-Dot Holographic Sight (Assault / SMG) */
@@ -161,10 +181,21 @@
   <div id="hitmarker"></div>
 
   <div id="scope-overlay">
+    <div id="scope-ring"></div>
     <div id="scope-h"></div>
     <div id="scope-v"></div>
+    <div class="mil-h" style="left:42%"></div>
+    <div class="mil-h" style="left:46%"></div>
+    <div class="mil-h" style="left:54%"></div>
+    <div class="mil-h" style="left:58%"></div>
+    <div class="mil-v" style="top:42%"></div>
+    <div class="mil-v" style="top:46%"></div>
+    <div class="mil-v" style="top:54%"></div>
+    <div class="mil-v" style="top:58%"></div>
+    <div class="mil-v" style="top:62%; width:18px"></div>
     <div id="scope-dot"></div>
-    <div id="scope-badge">4.0x MIL-DOT</div>
+    <div id="scope-badge">8.0x MIL-DOT</div>
+    <div id="scope-range">RNG ---m</div>
   </div>
 
   <div id="reddot-overlay">
