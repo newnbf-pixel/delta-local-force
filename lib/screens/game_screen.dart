@@ -94,6 +94,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void _onSettingsChanged() {
     if (_exiting || !mounted) return;
     widget.session.setTrueBallistics(widget.settings.trueBallistics);
+    widget.session.updateLocalAppearance(
+      outfitId: widget.settings.outfitId,
+      headwearId: widget.settings.headwearId,
+    );
     _muted = !widget.settings.soundEnabled;
     final cfgJson = jsonEncode(widget.settings.to3dConfigJson());
     _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.applySettings($cfgJson);');
@@ -776,6 +780,50 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                         ),
 
                         const Spacer(),
+
+                        GestureDetector(
+                          onTap: () {
+                            _unlockAudio();
+                            widget.settings.toggleCameraMode();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: widget.settings.isThirdPerson
+                                  ? DeltaTheme.olivePrimary.withValues(alpha: 0.92)
+                                  : Colors.black.withValues(alpha: 0.70),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: DeltaTheme.sandAccent.withValues(alpha: 0.8),
+                                width: 1.2,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  widget.settings.isThirdPerson
+                                      ? Icons.accessibility_new
+                                      : Icons.visibility,
+                                  size: 16,
+                                  color: DeltaTheme.sandAccent,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  widget.settings.isThirdPerson
+                                      ? s.camToggleShortTpp
+                                      : s.camToggleShortFpp,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
 
                         IconButton(
                           onPressed: () => _openTacticalMap(s),

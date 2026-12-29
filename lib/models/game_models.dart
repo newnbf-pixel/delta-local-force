@@ -79,6 +79,8 @@ class LobbyPlayer {
   final bool connected;
   final int colorIndex;
   final String transport; // 'host', 'wifi', 'bt', 'ai'
+  final String outfitId;
+  final String headwearId;
 
   const LobbyPlayer({
     required this.id,
@@ -88,6 +90,8 @@ class LobbyPlayer {
     required this.connected,
     required this.colorIndex,
     this.transport = 'wifi',
+    this.outfitId = 'desert_multicam',
+    this.headwearId = 'fast_helmet',
   });
 
   LobbyPlayer copyWith({
@@ -95,6 +99,8 @@ class LobbyPlayer {
     bool? ready,
     bool? connected,
     String? transport,
+    String? outfitId,
+    String? headwearId,
   }) =>
       LobbyPlayer(
         id: id,
@@ -104,6 +110,8 @@ class LobbyPlayer {
         connected: connected ?? this.connected,
         colorIndex: colorIndex,
         transport: transport ?? this.transport,
+        outfitId: outfitId ?? this.outfitId,
+        headwearId: headwearId ?? this.headwearId,
       );
 
   Map<String, dynamic> toJson() => {
@@ -114,6 +122,8 @@ class LobbyPlayer {
         'connected': connected,
         'colorIndex': colorIndex,
         'tr': transport,
+        'out': outfitId,
+        'hw': headwearId,
       };
 
   factory LobbyPlayer.fromJson(Map<String, dynamic> json) => LobbyPlayer(
@@ -124,6 +134,8 @@ class LobbyPlayer {
         connected: json['connected'] as bool? ?? true,
         colorIndex: (json['colorIndex'] as num?)?.toInt() ?? 0,
         transport: json['tr'] as String? ?? 'wifi',
+        outfitId: json['out'] as String? ?? 'desert_multicam',
+        headwearId: json['hw'] as String? ?? 'fast_helmet',
       );
 }
 
@@ -168,7 +180,7 @@ class PlayerInput {
         moveX: ((json['mx'] as num?)?.toDouble() ?? 0).clamp(-1.0, 1.0),
         moveY: ((json['my'] as num?)?.toDouble() ?? 0).clamp(-1.0, 1.0),
         aimAngle: (json['a'] as num?)?.toDouble() ?? 0,
-        aimPitch: ((json['p'] as num?)?.toDouble() ?? 0).clamp(-0.6, 0.6),
+        aimPitch: ((json['p'] as num?)?.toDouble() ?? 0).clamp(-1.15, 0.95),
         firing: json['f'] as bool? ?? false,
         weapon: WeaponType.fromId(json['w'] as String?),
         stance: json.containsKey('st')
@@ -232,6 +244,8 @@ class PlayerSnapshot {
   final int kills;
   final int score;
   final int streak;
+  final String outfitId;
+  final String headwearId;
 
   const PlayerSnapshot({
     required this.id,
@@ -256,6 +270,8 @@ class PlayerSnapshot {
     required this.kills,
     this.score = 0,
     this.streak = 0,
+    this.outfitId = 'desert_multicam',
+    this.headwearId = 'fast_helmet',
   });
 
   bool get crouching => stance != PlayerStance.standing;
@@ -283,6 +299,8 @@ class PlayerSnapshot {
         'k': kills,
         'sc': score,
         'sk': streak,
+        'out': outfitId,
+        'hw': headwearId,
       };
 
   factory PlayerSnapshot.fromJson(Map<String, dynamic> json) => PlayerSnapshot(
@@ -308,6 +326,8 @@ class PlayerSnapshot {
         kills: (json['k'] as num?)?.toInt() ?? 0,
         score: (json['sc'] as num?)?.toInt() ?? 0,
         streak: (json['sk'] as num?)?.toInt() ?? 0,
+        outfitId: json['out'] as String? ?? 'desert_multicam',
+        headwearId: json['hw'] as String? ?? 'fast_helmet',
       );
 }
 

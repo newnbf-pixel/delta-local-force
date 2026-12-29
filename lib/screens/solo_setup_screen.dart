@@ -56,6 +56,8 @@ class _SoloSetupScreenState extends State<SoloSetupScreen> {
       botCount: _botCount,
       mode: _mode,
       isArabic: widget.settings.isArabic,
+      outfitId: widget.settings.outfitId,
+      headwearId: widget.settings.headwearId,
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(

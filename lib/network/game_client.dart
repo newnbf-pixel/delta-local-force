@@ -43,6 +43,8 @@ class GameClient {
     required int port,
     required String playerName,
     String roomCode = '',
+    String outfitId = 'desert_multicam',
+    String headwearId = 'red_shemagh',
     Duration timeout = const Duration(seconds: 6),
   }) async {
     final ips = hostIps.where((e) => e.trim().isNotEmpty).toSet().toList();
@@ -59,6 +61,8 @@ class GameClient {
         port: port,
         playerName: playerName,
         roomCode: roomCode,
+        outfitId: outfitId,
+        headwearId: headwearId,
         timeout: timeout,
       );
     }
@@ -91,6 +95,8 @@ class GameClient {
       ws,
       playerName: playerName,
       roomCode: roomCode,
+      outfitId: outfitId,
+      headwearId: headwearId,
       timeout: timeout,
     );
   }
@@ -101,6 +107,8 @@ class GameClient {
     required int port,
     required String playerName,
     String roomCode = '',
+    String outfitId = 'desert_multicam',
+    String headwearId = 'red_shemagh',
     Duration timeout = const Duration(seconds: 6),
   }) async {
     await disconnect(notify: false);
@@ -113,6 +121,8 @@ class GameClient {
         ws,
         playerName: playerName,
         roomCode: roomCode,
+        outfitId: outfitId,
+        headwearId: headwearId,
         timeout: timeout,
       );
     } catch (_) {
@@ -125,6 +135,8 @@ class GameClient {
     WebSocket ws, {
     required String playerName,
     required String roomCode,
+    required String outfitId,
+    required String headwearId,
     required Duration timeout,
   }) async {
     final completer = Completer<({bool ok, String? errorCode})>();
@@ -142,6 +154,8 @@ class GameClient {
     _send(NetMsg.encode(NetMsg.join, {
       'name': playerName,
       'roomCode': roomCode,
+      'outfit': outfitId,
+      'headwear': headwearId,
     }));
 
     return completer.future.timeout(
@@ -158,6 +172,8 @@ class GameClient {
     required String address,
     required String playerName,
     String roomCode = '',
+    String outfitId = 'desert_multicam',
+    String headwearId = 'red_shemagh',
     Duration timeout = const Duration(seconds: 10),
   }) async {
     await disconnect(notify: false);
@@ -184,6 +200,8 @@ class GameClient {
     _send(NetMsg.encode(NetMsg.join, {
       'name': playerName,
       'roomCode': roomCode,
+      'outfit': outfitId,
+      'headwear': headwearId,
     }));
 
     return completer.future.timeout(
@@ -193,6 +211,15 @@ class GameClient {
         return (ok: false, errorCode: 'cannot_connect');
       },
     );
+  }
+
+  void sendProfileUpdate({String? name, String? outfitId, String? headwearId}) {
+    if (!_connected) return;
+    _send(NetMsg.encode(NetMsg.updateProfile, {
+      if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+      if (outfitId != null && outfitId.isNotEmpty) 'outfit': outfitId,
+      if (headwearId != null && headwearId.isNotEmpty) 'headwear': headwearId,
+    }));
   }
 
   void _handleMessage(

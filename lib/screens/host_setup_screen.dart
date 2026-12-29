@@ -72,6 +72,8 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
         roomName: roomName,
         mapId: _selectedMapId,
         maxPlayers: _maxPlayers,
+        outfitId: widget.settings.outfitId,
+        headwearId: widget.settings.headwearId,
       );
 
       if (!mounted) return;

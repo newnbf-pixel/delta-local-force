@@ -110,6 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final cfg = widget.settings;
+    final isAr = cfg.isArabic;
 
     return Scaffold(
       appBar: AppBar(
@@ -120,10 +121,133 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
+              constraints: const BoxConstraints(maxWidth: 540),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // 1. Character Appearance & Gear (Uniform Color + Red Shemagh / Cap / Helmet!)
+                  _sectionCard(
+                    s.settingsAppearanceSection,
+                    Icons.person_pin_circle,
+                    [
+                      Text(
+                        s.outfitColorLabel,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final outfit in kOutfitPresets)
+                            ChoiceChip(
+                              selected: cfg.outfitId == outfit.id,
+                              selectedColor: DeltaTheme.olivePrimary,
+                              backgroundColor: DeltaTheme.surfaceElevated,
+                              side: BorderSide(
+                                color: cfg.outfitId == outfit.id
+                                    ? DeltaTheme.sandAccent
+                                    : DeltaTheme.border,
+                                width: cfg.outfitId == outfit.id ? 1.8 : 1.0,
+                              ),
+                              avatar: Container(
+                                width: 18,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  color: Color(outfit.primaryHex),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Color(outfit.accentHex), width: 2.5),
+                                ),
+                              ),
+                              label: Text(
+                                isAr ? outfit.nameAr : outfit.nameEn,
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                              ),
+                              onSelected: (_) => cfg.setOutfitId(outfit.id),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        s.headwearLabel,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final hw in kHeadwearPresets)
+                            ChoiceChip(
+                              selected: cfg.headwearId == hw.id,
+                              selectedColor: DeltaTheme.olivePrimary,
+                              backgroundColor: DeltaTheme.surfaceElevated,
+                              side: BorderSide(
+                                color: cfg.headwearId == hw.id
+                                    ? DeltaTheme.sandAccent
+                                    : DeltaTheme.border,
+                                width: cfg.headwearId == hw.id ? 1.8 : 1.0,
+                              ),
+                              avatar: CircleAvatar(
+                                radius: 9,
+                                backgroundColor: Color(hw.badgeHex),
+                                child: hw.id == 'red_shemagh'
+                                    ? const Icon(Icons.grid_4x4, size: 11, color: Colors.white)
+                                    : null,
+                              ),
+                              label: Text(
+                                isAr ? hw.nameAr : hw.nameEn,
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                              ),
+                              onSelected: (_) => cfg.setHeadwearId(hw.id),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+
+                  // 2. Camera View Mode (TPP Behind Player vs FPP + Adjustable Distance!)
+                  _sectionCard(
+                    s.settingsCameraSection,
+                    Icons.videocam,
+                    [
+                      Text(
+                        s.cameraModeLabel,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 10),
+                      SegmentedButton<CameraViewMode>(
+                        segments: [
+                          ButtonSegment(
+                            value: CameraViewMode.tpp,
+                            icon: const Icon(Icons.accessibility_new, size: 17),
+                            label: Text(s.cameraTppLabel, style: const TextStyle(fontSize: 12.5)),
+                          ),
+                          ButtonSegment(
+                            value: CameraViewMode.fpp,
+                            icon: const Icon(Icons.visibility, size: 17),
+                            label: Text(s.cameraFppLabel, style: const TextStyle(fontSize: 12.5)),
+                          ),
+                        ],
+                        selected: {cfg.cameraMode},
+                        onSelectionChanged: (set) => cfg.setCameraMode(set.first),
+                      ),
+                      if (cfg.isThirdPerson) ...[
+                        const SizedBox(height: 14),
+                        _sliderRow(
+                          label: s.tppDistanceLabel,
+                          valueText: '${cfg.tppDistance.round()}',
+                          value: cfg.tppDistance,
+                          min: 55,
+                          max: 135,
+                          divisions: 16,
+                          onChanged: cfg.setTppDistance,
+                        ),
+                      ],
+                    ],
+                  ),
+
+                  // 3. Graphics & Visual Stability
                   _sectionCard(
                     s.settingsGraphicsSection,
                     Icons.high_quality,
@@ -170,6 +294,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
+
+                  // 4. Ballistics & Aim Precision
                   _sectionCard(
                     s.settingsAimSection,
                     Icons.gps_fixed,
@@ -209,6 +335,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
+
+                  // 5. Audio & Field Telemetry
                   _sectionCard(
                     s.settingsAudioHudSection,
                     Icons.tune,

@@ -318,8 +318,8 @@ void main() {
     });
   });
 
-  group('Local Multi-IP WebSocket & /info Discovery Integration', () {
-    test('multi-IP race connects, /info responds, maxPlayers enforced, match starts', () async {
+  group('Local Multi-IP WebSocket, Profile Sync & /info Discovery Integration', () {
+    test('multi-IP race connects, syncs outfits/headwear & live profile updates, enforces maxPlayers, and starts match', () async {
       final server = HostGameServer(
         config: const RoomConfig(
           roomName: 'Test Room',
@@ -329,6 +329,8 @@ void main() {
           mode: MatchMode.endless,
         ),
         hostPlayerName: 'HostUser',
+        hostOutfitId: 'black_ops',
+        hostHeadwearId: 'red_shemagh',
       );
       await server.start(preferredPort: 0);
 
@@ -358,6 +360,8 @@ void main() {
         port: server.port,
         playerName: 'Guest1',
         roomCode: '7777',
+        outfitId: 'olive_ranger',
+        headwearId: 'tactical_cap',
       );
       expect(join1.ok, isTrue);
 
@@ -371,22 +375,65 @@ void main() {
       expect(join2.ok, isFalse);
       expect(join2.errorCode, 'room_full');
 
+      // Live Guest profile update (name + outfit + headwear) must sync cleanly on Host!
+      client1.sendProfileUpdate(name: 'سالم', outfitId: 'navy_maritime', headwearId: 'white_shemagh');
       client1.sendReady(true);
-      await Future.delayed(const Duration(milliseconds: 80));
+      await Future.delayed(const Duration(milliseconds: 100));
       expect(server.startMatch(), isTrue);
 
       final snap = await client1Snap.future.timeout(const Duration(seconds: 3));
       expect(snap.players.length, 2);
       expect(snap.pickups.isNotEmpty, isTrue);
 
+      final hostSnap = snap.players.firstWhere((p) => p.name == 'HostUser');
+      expect(hostSnap.outfitId, 'black_ops');
+      expect(hostSnap.headwearId, 'red_shemagh');
+
+      final guestSnap = snap.players.firstWhere((p) => p.name == 'سالم');
+      expect(guestSnap.outfitId, 'navy_maritime');
+      expect(guestSnap.headwearId, 'white_shemagh');
+
       await client1.disconnect();
       await client2.disconnect();
       await server.stop();
     });
+
+    test('PlayerInput preserves steep downward aimPitch for multiplayer upper-floor window sniping', () {
+      const input = PlayerInput(aimAngle: 1.2, aimPitch: -0.95, firing: true, weapon: WeaponType.sniper);
+      final decoded = PlayerInput.fromJson(input.toJson());
+      expect(decoded.aimPitch, closeTo(-0.95, 0.001));
+    });
   });
 
-  group('UI Smoke Test', () {
-    testWidgets('HomeScreen renders Arabic RTL interface with Solo 3D, Host, and Join buttons', (tester) async {
+  group('Settings & UI Smoke Test', () {
+    test('SettingsService persists TPP/FPP camera perspective, TPP distance, uniform, and headwear', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s1 = SettingsService();
+      await s1.load();
+      expect(s1.cameraMode, CameraViewMode.tpp);
+      expect(s1.tppDistance, closeTo(88.0, 0.01));
+      expect(s1.outfitId, 'desert_multicam');
+      expect(s1.headwearId, 'red_shemagh');
+
+      await s1.setCameraMode(CameraViewMode.fpp);
+      await s1.setTppDistance(118.0);
+      await s1.setOutfitId('black_ops');
+      await s1.setHeadwearId('tactical_cap');
+
+      final s2 = SettingsService();
+      await s2.load();
+      expect(s2.cameraMode, CameraViewMode.fpp);
+      expect(s2.tppDistance, closeTo(118.0, 0.01));
+      expect(s2.outfitId, 'black_ops');
+      expect(s2.headwearId, 'tactical_cap');
+      final cfg = s2.to3dConfigJson();
+      expect(cfg['cameraMode'], 'fpp');
+      expect(cfg['tppDistance'], 118.0);
+      expect(cfg['localOutfit'], 'black_ops');
+      expect(cfg['localHeadwear'], 'tactical_cap');
+    });
+
+    testWidgets('HomeScreen renders Arabic RTL interface with Solo 3D, Host, Join, and Customize Soldier buttons', (tester) async {
       SharedPreferences.setMockInitialValues({'dlf_language': 'ar', 'dlf_player_name': 'أحمد'});
       final settings = SettingsService();
       await settings.load();
@@ -398,6 +445,7 @@ void main() {
       expect(find.text('اللعب ضد الكمبيوتر (3D فردي)'), findsOneWidget);
       expect(find.text('إنشاء غرفة (مضيف)'), findsOneWidget);
       expect(find.text('انضمام لغرفة'), findsOneWidget);
+      expect(find.text('تخصيص المقاتل (شماغ / كاب / لباس)'), findsOneWidget);
       expect(find.text('أحمد'), findsOneWidget);
     });
   });

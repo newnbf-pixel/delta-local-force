@@ -100,6 +100,8 @@ class SessionController extends ChangeNotifier {
     int botCount = 4,
     MatchMode mode = MatchMode.endless,
     bool isArabic = true,
+    String outfitId = 'desert_multicam',
+    String headwearId = 'red_shemagh',
   }) async {
     await leaveSession();
 
@@ -120,6 +122,8 @@ class SessionController extends ChangeNotifier {
     final server = HostGameServer(
       config: config,
       hostPlayerName: playerName.trim().isEmpty ? 'Delta-1' : playerName.trim(),
+      hostOutfitId: outfitId,
+      hostHeadwearId: headwearId,
       onLobbyUpdated: (players, phase) {
         _lobbyPlayers = players;
         _phase = phase;
@@ -147,6 +151,8 @@ class SessionController extends ChangeNotifier {
     required String mapId,
     required int maxPlayers,
     MatchMode mode = MatchMode.endless,
+    String outfitId = 'desert_multicam',
+    String headwearId = 'red_shemagh',
   }) async {
     await leaveSession();
 
@@ -166,6 +172,8 @@ class SessionController extends ChangeNotifier {
     final server = HostGameServer(
       config: config,
       hostPlayerName: playerName.trim(),
+      hostOutfitId: outfitId,
+      hostHeadwearId: headwearId,
       onLobbyUpdated: (players, phase) {
         _lobbyPlayers = players;
         _phase = phase;
@@ -202,6 +210,22 @@ class SessionController extends ChangeNotifier {
     if (cleaned.isEmpty || _localPlayerId == null) return;
     if (_isHost) {
       _hostServer?.renamePlayer(_localPlayerId!, cleaned);
+    } else {
+      _client?.sendProfileUpdate(name: cleaned);
+    }
+    _safeNotify();
+  }
+
+  void updateLocalAppearance({String? outfitId, String? headwearId}) {
+    if (_localPlayerId == null) return;
+    if (_isHost) {
+      _hostServer?.updatePlayerAppearance(
+        _localPlayerId!,
+        outfitId: outfitId,
+        headwearId: headwearId,
+      );
+    } else {
+      _client?.sendProfileUpdate(outfitId: outfitId, headwearId: headwearId);
     }
     _safeNotify();
   }
@@ -217,6 +241,8 @@ class SessionController extends ChangeNotifier {
     required int port,
     required String playerName,
     String roomCode = '',
+    String outfitId = 'desert_multicam',
+    String headwearId = 'red_shemagh',
   }) async {
     await leaveSession();
 
@@ -230,6 +256,8 @@ class SessionController extends ChangeNotifier {
       port: port,
       playerName: playerName.trim(),
       roomCode: roomCode,
+      outfitId: outfitId,
+      headwearId: headwearId,
     );
 
     if (!res.ok) {
@@ -249,6 +277,8 @@ class SessionController extends ChangeNotifier {
     required String address,
     required String playerName,
     String roomCode = '',
+    String outfitId = 'desert_multicam',
+    String headwearId = 'red_shemagh',
   }) async {
     await leaveSession();
 
@@ -261,6 +291,8 @@ class SessionController extends ChangeNotifier {
       address: address,
       playerName: playerName.trim(),
       roomCode: roomCode,
+      outfitId: outfitId,
+      headwearId: headwearId,
     );
 
     if (!res.ok) {

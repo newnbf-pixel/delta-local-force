@@ -42,6 +42,8 @@ class _SimPlayer {
   double aiPauseTimer = 0;
   String? aiAlertTargetId;
   double aiAlertTimer = 0;
+  String outfitId;
+  String headwearId;
 
   _SimPlayer({
     required this.id,
@@ -52,6 +54,8 @@ class _SimPlayer {
     required this.z,
     required this.angle,
     this.isBot = false,
+    this.outfitId = 'desert_multicam',
+    this.headwearId = 'fast_helmet',
   });
 
   double get eyeHeight => stance == PlayerStance.prone
@@ -85,6 +89,8 @@ class _SimPlayer {
         kills: kills,
         score: score,
         streak: streak,
+        outfitId: outfitId,
+        headwearId: headwearId,
       );
 }
 
@@ -210,6 +216,13 @@ class GameSimulationEngine {
     }
   }
 
+  void updatePlayerAppearance(String playerId, {String? outfitId, String? headwearId}) {
+    final p = _players[playerId];
+    if (p == null) return;
+    if (outfitId != null && outfitId.isNotEmpty) p.outfitId = outfitId;
+    if (headwearId != null && headwearId.isNotEmpty) p.headwearId = headwearId;
+  }
+
   WorldSnapshot finishMatchNow() {
     if (_phase == GamePhase.finished) return _buildSnapshot();
     _paused = false;
@@ -252,6 +265,8 @@ class GameSimulationEngine {
         z: map.surfaceHeight(sp.x, sp.y, currentZ: startZ),
         angle: sp.facingAngle,
         isBot: isBot,
+        outfitId: p.outfitId,
+        headwearId: p.headwearId,
       );
       if (isBot) {
         _pickNewBotWaypoint(simP);

@@ -322,6 +322,23 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: Text(s.joinRoom),
                   ),
 
+                  const SizedBox(height: 12),
+
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => SettingsScreen(settings: widget.settings),
+                        ),
+                      );
+                    },
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: DeltaTheme.olivePrimary, width: 1.4),
+                    ),
+                    icon: const Icon(Icons.checkroom, size: 22, color: DeltaTheme.sandAccent),
+                    label: Text(s.customizeBtn),
+                  ),
+
                   if (NativeBridge.isAndroid) ...[
                     const SizedBox(height: 12),
                     TextButton.icon(

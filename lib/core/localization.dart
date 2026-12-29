@@ -244,6 +244,17 @@ class AppStrings {
   String get soundEnabledLabel => t('أصوات الأسلحة واللاسلكي العسكري', 'Weapon Audio & Military Radio');
   String get resetSettingsBtn => t('استعادة الإعدادات الواقعية الافتراضية', 'Reset Realistic Defaults');
   String get holdBreathBtn => t('تثبيت النفس', 'Steady');
+  String get settingsCameraSection => t('وضع الرؤية والكاميرا', 'Camera View & Perspective');
+  String get cameraModeLabel => t('منظور اللعب', 'Camera Perspective');
+  String get cameraTppLabel => t('خلف اللاعب (TPP)', 'Behind Player (TPP)');
+  String get cameraFppLabel => t('منظور أول (FPP)', 'First-Person (FPP)');
+  String get tppDistanceLabel => t('بُعد الكاميرا خلف اللاعب', 'Third-Person Camera Distance');
+  String get settingsAppearanceSection => t('تخصيص المقاتل واللباس', 'Operator Appearance & Gear');
+  String get outfitColorLabel => t('لون ولباس المقاتل', 'Uniform & Camo Color');
+  String get headwearLabel => t('غطاء الرأس (شماغ / كاب / خوذة)', 'Headwear (Shemagh / Cap / Helmet)');
+  String get customizeBtn => t('تخصيص المقاتل (شماغ / كاب / لباس)', 'Customize Soldier (Shemagh / Cap / Outfit)');
+  String get camToggleShortTpp => t('خلفي', 'TPP');
+  String get camToggleShortFpp => t('أول', 'FPP');
 
   // Result
   String get roundOver => t('انتهت الجولة!', 'Match Summary');

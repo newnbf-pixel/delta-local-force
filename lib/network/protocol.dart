@@ -12,6 +12,7 @@ class NetMsg {
   static const String setReady = 'ready';
   static const String input = 'input';
   static const String ping = 'ping';
+  static const String updateProfile = 'profile';
 
   // Host -> Client
   static const String welcome = 'welcome';

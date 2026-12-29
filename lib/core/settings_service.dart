@@ -4,7 +4,124 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Graphics preset levels controlling pixel ratio, shadows, texture detail & foliage density.
 enum GraphicsQuality { low, medium, high, ultra }
 
-/// Stores persistent local-only user preferences across graphics, realism ballistics, controls & audio.
+/// Camera perspective modes: First-Person (FPP) or Over-The-Shoulder Third-Person (TPP).
+enum CameraViewMode { fpp, tpp }
+
+class OutfitPreset {
+  final String id;
+  final String nameAr;
+  final String nameEn;
+  final int primaryHex;
+  final int accentHex;
+
+  const OutfitPreset({
+    required this.id,
+    required this.nameAr,
+    required this.nameEn,
+    required this.primaryHex,
+    required this.accentHex,
+  });
+}
+
+class HeadwearPreset {
+  final String id;
+  final String nameAr;
+  final String nameEn;
+  final int badgeHex;
+
+  const HeadwearPreset({
+    required this.id,
+    required this.nameAr,
+    required this.nameEn,
+    required this.badgeHex,
+  });
+}
+
+const List<OutfitPreset> kOutfitPresets = [
+  OutfitPreset(
+    id: 'desert_multicam',
+    nameAr: 'تمويه صحراوي',
+    nameEn: 'Desert MultiCam',
+    primaryHex: 0xFFA5916B,
+    accentHex: 0xFF5A523B,
+  ),
+  OutfitPreset(
+    id: 'black_ops',
+    nameAr: 'أسود قوات خاصة',
+    nameEn: 'Black Spec-Ops',
+    primaryHex: 0xFF23272B,
+    accentHex: 0xFF454B52,
+  ),
+  OutfitPreset(
+    id: 'olive_ranger',
+    nameAr: 'زيتي عسكري',
+    nameEn: 'Olive Ranger',
+    primaryHex: 0xFF4A5B3C,
+    accentHex: 0xFF2B3524,
+  ),
+  OutfitPreset(
+    id: 'sand_tan',
+    nameAr: 'رملي تكتيكي',
+    nameEn: 'Coyote Sand',
+    primaryHex: 0xFFC2A374,
+    accentHex: 0xFF7D6543,
+  ),
+  OutfitPreset(
+    id: 'urban_grey',
+    nameAr: 'رمادي حضري',
+    nameEn: 'Urban Wolf Grey',
+    primaryHex: 0xFF5E6870,
+    accentHex: 0xFF33393F,
+  ),
+  OutfitPreset(
+    id: 'navy_maritime',
+    nameAr: 'كحلي بحري',
+    nameEn: 'Tactical Navy',
+    primaryHex: 0xFF25374D,
+    accentHex: 0xFF15202E,
+  ),
+];
+
+const List<HeadwearPreset> kHeadwearPresets = [
+  HeadwearPreset(
+    id: 'red_shemagh',
+    nameAr: 'شماغ أحمر (عصبة)',
+    nameEn: 'Red Shemagh Wrap',
+    badgeHex: 0xFFC62828,
+  ),
+  HeadwearPreset(
+    id: 'white_shemagh',
+    nameAr: 'شماغ أبيض / غترة',
+    nameEn: 'White Shemagh',
+    badgeHex: 0xFFECEFF1,
+  ),
+  HeadwearPreset(
+    id: 'tactical_cap',
+    nameAr: 'كاب تكتيكي',
+    nameEn: 'Tactical Cap',
+    badgeHex: 0xFF5D5343,
+  ),
+  HeadwearPreset(
+    id: 'fast_helmet',
+    nameAr: 'خوذة قتالية + NVG',
+    nameEn: 'FAST Helmet + NVG',
+    badgeHex: 0xFF3E4A36,
+  ),
+  HeadwearPreset(
+    id: 'boonie_hat',
+    nameAr: 'قبعة قناص صحراوية',
+    nameEn: 'Sniper Boonie Hat',
+    badgeHex: 0xFF8C7A58,
+  ),
+  HeadwearPreset(
+    id: 'red_headband',
+    nameAr: 'عصبة رأس حمراء',
+    nameEn: 'Red Combat Band',
+    badgeHex: 0xFFD32F2F,
+  ),
+];
+
+/// Stores persistent local-only user preferences across graphics, camera perspective, character customization, ballistics & audio.
 class SettingsService extends ChangeNotifier {
   static const _keyPlayerName = 'dlf_player_name';
   static const _keyLanguage = 'dlf_language';
@@ -18,6 +135,10 @@ class SettingsService extends ChangeNotifier {
   static const _keyTrueBallistics = 'dlf_true_ballistics';
   static const _keyShowTelemetry = 'dlf_show_telemetry';
   static const _keySoundEnabled = 'dlf_sound_enabled';
+  static const _keyCameraMode = 'dlf_camera_mode';
+  static const _keyTppDistance = 'dlf_tpp_distance';
+  static const _keyOutfit = 'dlf_outfit_id';
+  static const _keyHeadwear = 'dlf_headwear_id';
 
   String _playerName = '';
   String _languageCode = 'ar';
@@ -26,11 +147,15 @@ class SettingsService extends ChangeNotifier {
   double _scopeSensitivity = 0.65;
   GraphicsQuality _graphicsQuality = GraphicsQuality.high;
   bool _shadowsEnabled = true;
-  double _fov = 68.0; // Natural sharp sniper FOV (60..85)
-  bool _cameraBob = false; // Rock-steady stabilized camera by default (zero screen shake!)
-  bool _trueBallistics = true; // True precision ballistics (NO fake magnetic auto-aim!)
-  bool _showTelemetry = true; // Live FPS + Distance from HQ in meters
+  double _fov = 68.0;
+  bool _cameraBob = false;
+  bool _trueBallistics = true;
+  bool _showTelemetry = true;
   bool _soundEnabled = true;
+  CameraViewMode _cameraMode = CameraViewMode.tpp; // Supports instant toggle between TPP (behind player) & FPP!
+  double _tppDistance = 88.0; // Adjustable 55 (close shoulder) .. 135 (wide behind player)
+  String _outfitId = 'desert_multicam';
+  String _headwearId = 'red_shemagh';
 
   String get playerName => _playerName;
   String get languageCode => _languageCode;
@@ -45,6 +170,11 @@ class SettingsService extends ChangeNotifier {
   bool get trueBallistics => _trueBallistics;
   bool get showTelemetry => _showTelemetry;
   bool get soundEnabled => _soundEnabled;
+  CameraViewMode get cameraMode => _cameraMode;
+  bool get isThirdPerson => _cameraMode == CameraViewMode.tpp;
+  double get tppDistance => _tppDistance;
+  String get outfitId => _outfitId;
+  String get headwearId => _headwearId;
 
   Map<String, dynamic> to3dConfigJson() => {
         'quality': _graphicsQuality.name,
@@ -54,6 +184,10 @@ class SettingsService extends ChangeNotifier {
         'showTelemetry': _showTelemetry,
         'sound': _soundEnabled,
         'trueBallistics': _trueBallistics,
+        'cameraMode': _cameraMode.name,
+        'tppDistance': _tppDistance,
+        'localOutfit': _outfitId,
+        'localHeadwear': _headwearId,
       };
 
   Future<void> load() async {
@@ -72,6 +206,17 @@ class SettingsService extends ChangeNotifier {
     _trueBallistics = prefs.getBool(_keyTrueBallistics) ?? true;
     _showTelemetry = prefs.getBool(_keyShowTelemetry) ?? true;
     _soundEnabled = prefs.getBool(_keySoundEnabled) ?? true;
+    final camStr = prefs.getString(_keyCameraMode);
+    _cameraMode = camStr == 'fpp' ? CameraViewMode.fpp : CameraViewMode.tpp;
+    _tppDistance = (prefs.getDouble(_keyTppDistance) ?? 88.0).clamp(55.0, 135.0);
+    final savedOutfit = prefs.getString(_keyOutfit);
+    if (savedOutfit != null && kOutfitPresets.any((o) => o.id == savedOutfit)) {
+      _outfitId = savedOutfit;
+    }
+    final savedHeadwear = prefs.getString(_keyHeadwear);
+    if (savedHeadwear != null && kHeadwearPresets.any((h) => h.id == savedHeadwear)) {
+      _headwearId = savedHeadwear;
+    }
     notifyListeners();
   }
 
@@ -159,6 +304,45 @@ class SettingsService extends ChangeNotifier {
     await prefs.setBool(_keySoundEnabled, enabled);
   }
 
+  Future<void> setCameraMode(CameraViewMode mode) async {
+    if (_cameraMode == mode) return;
+    _cameraMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyCameraMode, mode.name);
+  }
+
+  Future<void> toggleCameraMode() async {
+    await setCameraMode(
+      _cameraMode == CameraViewMode.tpp ? CameraViewMode.fpp : CameraViewMode.tpp,
+    );
+  }
+
+  Future<void> setTppDistance(double distance) async {
+    final clamped = distance.clamp(55.0, 135.0);
+    if ((clamped - _tppDistance).abs() < 1.0) return;
+    _tppDistance = clamped;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_keyTppDistance, clamped);
+  }
+
+  Future<void> setOutfitId(String id) async {
+    if (_outfitId == id || !kOutfitPresets.any((o) => o.id == id)) return;
+    _outfitId = id;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyOutfit, id);
+  }
+
+  Future<void> setHeadwearId(String id) async {
+    if (_headwearId == id || !kHeadwearPresets.any((h) => h.id == id)) return;
+    _headwearId = id;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyHeadwear, id);
+  }
+
   Future<void> resetDefaults() async {
     _aimSensitivity = 0.85;
     _scopeSensitivity = 0.65;
@@ -169,6 +353,10 @@ class SettingsService extends ChangeNotifier {
     _trueBallistics = true;
     _showTelemetry = true;
     _soundEnabled = true;
+    _cameraMode = CameraViewMode.tpp;
+    _tppDistance = 88.0;
+    _outfitId = 'desert_multicam';
+    _headwearId = 'red_shemagh';
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_keyAimSens, _aimSensitivity);
@@ -180,6 +368,10 @@ class SettingsService extends ChangeNotifier {
     await prefs.setBool(_keyTrueBallistics, _trueBallistics);
     await prefs.setBool(_keyShowTelemetry, _showTelemetry);
     await prefs.setBool(_keySoundEnabled, _soundEnabled);
+    await prefs.setString(_keyCameraMode, _cameraMode.name);
+    await prefs.setDouble(_keyTppDistance, _tppDistance);
+    await prefs.setString(_keyOutfit, _outfitId);
+    await prefs.setString(_keyHeadwear, _headwearId);
   }
 
   Future<void> toggleLanguage() async {

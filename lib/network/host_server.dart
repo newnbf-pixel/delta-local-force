@@ -71,6 +71,8 @@ class _ClientConn {
 class HostGameServer {
   final RoomConfig config;
   final String hostPlayerName;
+  final String hostOutfitId;
+  final String hostHeadwearId;
 
   HttpServer? _httpServer;
   final UdpRoomBroadcaster _udpBroadcaster = UdpRoomBroadcaster();
@@ -97,6 +99,8 @@ class HostGameServer {
   HostGameServer({
     required this.config,
     required this.hostPlayerName,
+    this.hostOutfitId = 'desert_multicam',
+    this.hostHeadwearId = 'red_shemagh',
     this.onLobbyUpdated,
     this.onSnapshot,
   });
@@ -144,6 +148,8 @@ class HostGameServer {
         connected: true,
         colorIndex: 0,
         transport: 'host',
+        outfitId: hostOutfitId,
+        headwearId: hostHeadwearId,
       ));
 
     _httpServer!.listen(_handleHttpRequest);
@@ -187,6 +193,20 @@ class HostGameServer {
     'Viper AI',
     'Hawk AI',
   ];
+  static const _botOutfits = [
+    'olive_ranger',
+    'sand_tan',
+    'black_ops',
+    'urban_grey',
+    'desert_multicam',
+  ];
+  static const _botHeadwear = [
+    'fast_helmet',
+    'tactical_cap',
+    'boonie_hat',
+    'white_shemagh',
+    'red_headband',
+  ];
 
   /// Starts an offline Solo vs Computer match immediately (no sockets/network needed).
   Future<void> startSoloWithBots({required int botCount, bool isArabic = true}) async {
@@ -200,6 +220,8 @@ class HostGameServer {
         connected: true,
         colorIndex: 0,
         transport: 'host',
+        outfitId: hostOutfitId,
+        headwearId: hostHeadwearId,
       ));
 
     for (var i = 0; i < botCount.clamp(1, 7); i++) {
@@ -226,6 +248,8 @@ class HostGameServer {
       connected: true,
       colorIndex: _players.length % 8,
       transport: 'ai',
+      outfitId: _botOutfits[botIndex % _botOutfits.length],
+      headwearId: _botHeadwear[botIndex % _botHeadwear.length],
     ));
     _broadcastLobby();
     return true;
@@ -411,6 +435,21 @@ class HostGameServer {
         final ready = data['ready'] as bool? ?? false;
         setPlayerReady(existingPid, ready);
         break;
+      case NetMsg.updateProfile:
+        final newName = data['name'] as String?;
+        final newOutfit = data['outfit'] as String?;
+        final newHeadwear = data['headwear'] as String?;
+        if (newName != null && newName.trim().isNotEmpty) {
+          renamePlayer(existingPid, newName);
+        }
+        if (newOutfit != null || newHeadwear != null) {
+          updatePlayerAppearance(
+            existingPid,
+            outfitId: newOutfit,
+            headwearId: newHeadwear,
+          );
+        }
+        break;
       case NetMsg.input:
         if (_sim != null) {
           _sim!.applyInput(existingPid, PlayerInput.fromJson(data));
@@ -446,6 +485,8 @@ class HostGameServer {
 
     final rawName = (data['name'] as String? ?? '').trim();
     final safeName = rawName.isEmpty ? 'Player $_nextPlayerNum' : rawName;
+    final outfit = (data['outfit'] as String? ?? '').trim();
+    final headwear = (data['headwear'] as String? ?? '').trim();
     final playerId = 'p${_nextPlayerNum++}';
     final colorIdx = (_players.length) % 8;
 
@@ -457,6 +498,8 @@ class HostGameServer {
       connected: true,
       colorIndex: colorIdx,
       transport: transport.transportLabel,
+      outfitId: outfit.isEmpty ? 'desert_multicam' : outfit,
+      headwearId: headwear.isEmpty ? 'fast_helmet' : headwear,
     );
 
     _players.add(player);
@@ -556,6 +599,18 @@ class HostGameServer {
       _broadcastLobby();
     }
     _sim?.renamePlayer(playerId, cleaned);
+  }
+
+  void updatePlayerAppearance(String playerId, {String? outfitId, String? headwearId}) {
+    final idx = _players.indexWhere((p) => p.id == playerId);
+    if (idx != -1) {
+      _players[idx] = _players[idx].copyWith(
+        outfitId: outfitId,
+        headwearId: headwearId,
+      );
+      _broadcastLobby();
+    }
+    _sim?.updatePlayerAppearance(playerId, outfitId: outfitId, headwearId: headwearId);
   }
 
   /// Lets Host / Solo player end the endless match whenever they want and view scoreboard.

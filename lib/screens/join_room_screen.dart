@@ -118,6 +118,8 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
       port: port,
       playerName: widget.settings.playerName,
       roomCode: roomCode,
+      outfitId: widget.settings.outfitId,
+      headwearId: widget.settings.headwearId,
     );
 
     if (!mounted) return;
@@ -150,6 +152,8 @@ class _JoinRoomScreenState extends State<JoinRoomScreen> {
     final res = await widget.session.joinBluetoothRoom(
       address: device.address,
       playerName: widget.settings.playerName,
+      outfitId: widget.settings.outfitId,
+      headwearId: widget.settings.headwearId,
     );
 
     if (!mounted) return;

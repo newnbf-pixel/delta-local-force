@@ -9,6 +9,7 @@ import '../models/game_models.dart';
 import '../network/native_bridge.dart';
 import '../network/session_controller.dart';
 import 'game_screen.dart';
+import 'settings_screen.dart';
 
 class LobbyScreen extends StatefulWidget {
   final SettingsService settings;
@@ -202,6 +203,23 @@ class _LobbyScreenState extends State<LobbyScreen> {
             onPressed: _leave,
           ),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.checkroom, color: DeltaTheme.sandAccent),
+              tooltip: s.customizeBtn,
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => SettingsScreen(settings: widget.settings),
+                  ),
+                );
+                if (mounted) {
+                  widget.session.updateLocalAppearance(
+                    outfitId: widget.settings.outfitId,
+                    headwearId: widget.settings.headwearId,
+                  );
+                }
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.edit, color: DeltaTheme.sandAccent),
               tooltip: s.editPlayerNameBtn,
