@@ -221,7 +221,29 @@ class AppStrings {
   String get saveNameBtn => t('حفظ', 'Save');
   String get nameSavedMsg => t('تم حفظ اسم اللاعب بنجاح', 'Player name saved');
   String get editPlayerNameBtn => t('تعديل اسم اللاعب', 'Edit Player Name');
-  String get aimSensitivityLabel => t('حساسية التصويب', 'Aim Sensitivity');
+  String get aimSensitivityLabel => t('حساسية التصويب العادي', 'Aim Sensitivity');
+  String get scopeSensitivityLabel => t('حساسية منظار القناصة', 'Sniper Scope Sensitivity');
+  String get settingsTitle => t('الإعدادات الشاملة والرسومات', 'Settings & Graphics');
+  String get settingsGraphicsSection => t('الرسومات والثبات البصري', 'Graphics & Visual Stability');
+  String get settingsAimSection => t('التصويب والواقعية القتالية', 'Ballistics & Aim Precision');
+  String get settingsAudioHudSection => t('الصوت ومعلومات الميدان', 'Audio & Field Telemetry');
+  String get graphicsQualityLabel => t('جودة الرسومات', 'Graphics Quality');
+  String get qualityLow => t('منخفضة', 'Low');
+  String get qualityMedium => t('متوسطة', 'Medium');
+  String get qualityHigh => t('عالية', 'High');
+  String get qualityUltra => t('فائقة', 'Ultra');
+  String get shadowsLabel => t('ظلال ديناميكية واقعية', 'Dynamic Sun Shadows');
+  String get fovLabel => t('مجال الرؤية (التركيز)', 'Field of View (Focus)');
+  String get cameraBobLabel => t('اهتزاز المشي (أغلقه لأقصى ثبات)', 'Walk Camera Bob (Off = Cinema Steady)');
+  String get trueBallisticsLabel => t('تصويب واقعي احترافي (بدون مساعدة تلقائية)', 'True Realism Ballistics (Zero Auto-Aim)');
+  String get trueBallisticsDesc => t(
+    'الطلقة تصيب نقطة تقاطع المنظار بدقة تشريحية حقيقية (رأس / صدر / أطراف) مع سقوط واقعي في المسافات البعيدة.',
+    'Zero magnetic snap: hits exact crosshair point with anatomical head/chest/limb zones and realistic long-range bullet drop.',
+  );
+  String get telemetryLabel => t('عرض الإطارات والمسافة عن المركز (FPS / m)', 'Show FPS & Distance from HQ');
+  String get soundEnabledLabel => t('أصوات الأسلحة واللاسلكي العسكري', 'Weapon Audio & Military Radio');
+  String get resetSettingsBtn => t('استعادة الإعدادات الواقعية الافتراضية', 'Reset Realistic Defaults');
+  String get holdBreathBtn => t('تثبيت النفس', 'Steady');
 
   // Result
   String get roundOver => t('انتهت الجولة!', 'Match Summary');
@@ -241,9 +263,9 @@ class AppStrings {
   String mapName(String mapId) {
     switch (mapId) {
       case 'desert_outpost':
-        return t('ميدان نواف فراج العنزي (عالم مفتوح)', 'Nawaf Farraj Al-Enazi Open World');
+        return t('ميدان نواف فراج العنزي (عالم مفتوح ضخم)', 'Nawaf Farraj Al-Enazi Massive Open World');
       case 'old_depot':
-        return t('الميناء الصناعي والمباني المفتوحة', 'Industrial Port Open World');
+        return t('الميناء الصناعي المفتوح', 'Industrial Port Massive Open World');
       default:
         return mapId;
     }
@@ -253,13 +275,13 @@ class AppStrings {
     switch (mapId) {
       case 'desert_outpost':
         return t(
-          'عالم صحراوي مفتوح ضخم (8000×6000) يتجاوز السور لآلاف الأمتار، مبنى قيادة من 3 طوابق «ميدان نواف فراج العنزي»، أبراج قنص بسلالم صعود، ونخيل.',
-          'Massive 8000x6000 open desert far beyond compound gates, 3-story HQ & sniper towers with climbable stairs, windows & palm oases.',
+          'عالم صحراوي مفتوح هائل (20,000×20,000) يمتد لـ 10,000 وحدة في كل اتجاه، مبنى قيادة من 3 طوابق «ميدان نواف فراج العنزي»، أبراج قنص بسلالم صعود، و6 مراصد صحراوية بعيدة.',
+          'Massive 20,000x20,000 open desert extending 10,000 units in every direction, 3-story HQ & sniper towers with climbable stairs, and 6 remote desert outposts.',
         );
       case 'old_depot':
         return t(
-          'ميناء مفتوح ضخم (8000×6000) بمبنى قيادة من 3 طوابق، سلالم صعود، غابات صنوبر، وحاويات شحن.',
-          'Massive 8000x6000 open harbor with 3-story command hangar, climbable stairs, pine forests & cargo yards.',
+          'ميناء مفتوح هائل (20,000×20,000) بمبنى قيادة من 3 طوابق، سلالم صعود، غابات صنوبر، وتلال ساحلية ممتدة لآلاف الأمتار.',
+          'Massive 20,000x20,000 open harbor with 3-story command hangar, climbable stairs, pine forests & extended coastal hills.',
         );
       default:
         return '';

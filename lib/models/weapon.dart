@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-/// Expanded 6-weapon tactical arsenal for Delta Local Force 3D.
+/// Expanded 6-weapon tactical arsenal for Delta NAWAF 3D.
 enum WeaponType {
   assault,
   sniper,
@@ -49,7 +49,7 @@ class WeaponSpec {
     this.postShotSpeedFactor = 1.0,
     this.moveSpeedBonus = 1.0,
     this.supportsScope = false,
-    this.scopeFov = 72,
+    this.scopeFov = 68,
   });
 
   bool get isMelee => projectileSpeed <= 0;
@@ -57,61 +57,61 @@ class WeaponSpec {
   static const Map<WeaponType, WeaponSpec> specs = {
     WeaponType.assault: WeaponSpec(
       type: WeaponType.assault,
-      damage: 24,
-      range: 1200,
+      damage: 25,
+      range: 2400,
       cooldownSec: 0.13,
-      projectileSpeed: 1050,
-      spreadRad: 0.020,
+      projectileSpeed: 1450,
+      spreadRad: 0.011,
       supportsScope: true,
-      scopeFov: 42, // 2x Red-Dot Tactical Sight
+      scopeFov: 40, // 2x Holographic Tactical Sight
     ),
     WeaponType.sniper: WeaponSpec(
       type: WeaponType.sniper,
-      damage: 85,
-      range: 4800,
-      cooldownSec: 1.38,
-      projectileSpeed: 1650,
-      spreadRad: 0.0008,
-      postShotSlowSec: 0.42,
-      postShotSpeedFactor: 0.68,
-      moveSpeedBonus: 0.95,
+      damage: 78, // Chest: 78 dmg; True Headshot (2.2x): 171 dmg (1-shot kill!); Limb (0.65x): 51 dmg
+      range: 9500, // True multi-kilometer long-range sniping across 20,000x20,000 world!
+      cooldownSec: 1.35,
+      projectileSpeed: 2800,
+      spreadRad: 0.0002, // Match-grade pinpoint barrel precision
+      postShotSlowSec: 0.40,
+      postShotSpeedFactor: 0.70,
+      moveSpeedBonus: 0.96,
       supportsScope: true,
-      scopeFov: 18, // Variable 4x / 8x / 14x / 20x Long-Range Sniper Optic
+      scopeFov: 16, // Variable 4x / 8x / 14x / 20x Long-Range Mil-Dot Optic
     ),
     WeaponType.smg: WeaponSpec(
       type: WeaponType.smg,
-      damage: 17,
-      range: 430,
+      damage: 18,
+      range: 950,
       cooldownSec: 0.095,
-      projectileSpeed: 900,
-      spreadRad: 0.045,
+      projectileSpeed: 1150,
+      spreadRad: 0.025,
       moveSpeedBonus: 1.08,
       supportsScope: true,
-      scopeFov: 52,
+      scopeFov: 48,
     ),
     WeaponType.shotgun: WeaponSpec(
       type: WeaponType.shotgun,
-      damage: 19,
-      range: 260,
-      cooldownSec: 0.88,
-      projectileSpeed: 880,
+      damage: 20,
+      range: 360,
+      cooldownSec: 0.86,
+      projectileSpeed: 980,
       pellets: 6,
-      spreadRad: 0.18,
+      spreadRad: 0.13,
       postShotSlowSec: 0.25,
       postShotSpeedFactor: 0.78,
     ),
     WeaponType.pistol: WeaponSpec(
       type: WeaponType.pistol,
       damage: 30,
-      range: 460,
-      cooldownSec: 0.30,
-      projectileSpeed: 920,
-      spreadRad: 0.018,
+      range: 800,
+      cooldownSec: 0.28,
+      projectileSpeed: 1050,
+      spreadRad: 0.009,
       moveSpeedBonus: 1.05,
     ),
     WeaponType.knife: WeaponSpec(
       type: WeaponType.knife,
-      damage: 58,
+      damage: 65,
       range: 76,
       cooldownSec: 0.28,
       projectileSpeed: 0,

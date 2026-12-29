@@ -543,6 +543,10 @@ class HostGameServer {
     _sim?.setPaused(paused);
   }
 
+  void setTrueBallistics(bool enabled) {
+    _sim?.setTrueBallistics(enabled);
+  }
+
   void renamePlayer(String playerId, String newName) {
     final cleaned = newName.trim();
     if (cleaned.isEmpty) return;

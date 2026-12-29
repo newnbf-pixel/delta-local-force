@@ -145,19 +145,21 @@ class _SimPickup {
 }
 
 /// Authoritative game simulation engine with:
-/// - Expansive 4400x3400 open world & enterable 2-story windowed stealth buildings
-/// - Instant precision 3D hitscan ballistics (razor-sharp mobile aiming + headshots + 2800 sniper range!)
+/// - Massive 20,000x20,000 open world & enterable 3-story windowed stealth buildings
+/// - True Anatomical 3D Ballistics (Head / Chest / Limb hitboxes, ZERO fake auto-aim, long-range drop!)
 /// - Fair, balanced AI (1.1s+ acquisition delay, human aim dispersion, indoor window stealth)
 /// - Endless open play (no time limit, respawns, pickups, scoring, pause, manual finish)
 class GameSimulationEngine {
   static const double playerRadius = 17.5;
-  static const double bulletHitRadius = 25.0;
-  static const double baseMoveSpeed = 215.0;
-  static const double sprintFactor = 1.44; // Fast athletic sprint when standing
+  static const double headHitRadius = 4.8;
+  static const double torsoHitRadius = 7.8;
+  static const double legHitRadius = 6.8;
+  static const double baseMoveSpeed = 240.0;
+  static const double sprintFactor = 1.56; // Fast athletic sprint across the 20km open desert
   static const double crouchSpeedFactor = 0.58; // Quiet stealth crouch
   static const double proneSpeedFactor = 0.27; // Slow realistic army-crawl when prone
   static const double countdownDuration = 3.0;
-  static const double pickupRadius = 36.0;
+  static const double pickupRadius = 38.0;
 
   final GameMap map;
   final MatchMode mode;
@@ -169,6 +171,7 @@ class GameSimulationEngine {
   double _countdownSec = 0;
   double _elapsedTimeSec = 0;
   bool _paused = false;
+  bool _trueBallistics = true; // True realism by default (ZERO fake magnetic auto-aim!)
   MatchResult? _result;
 
   final Map<String, _SimPlayer> _players = {};
@@ -179,11 +182,17 @@ class GameSimulationEngine {
   GameSimulationEngine({
     required this.map,
     this.mode = MatchMode.endless,
-  });
+    bool trueBallistics = true,
+  }) : _trueBallistics = trueBallistics;
 
   GamePhase get phase => _phase;
   MatchResult? get result => _result;
   bool get isPaused => _paused;
+  bool get trueBallistics => _trueBallistics;
+
+  void setTrueBallistics(bool enabled) {
+    _trueBallistics = enabled;
+  }
 
   void setPaused(bool value) {
     if (_phase == GamePhase.playing) {
@@ -645,9 +654,9 @@ class GameSimulationEngine {
         return;
       }
     }
-    // Patrol around the fortified compound & outer desert gates so targets stay exciting across the 8000x6000 world
-    final marginX = map.width > 6000 ? 2200.0 : (map.width > 3000 ? 750.0 : 150.0);
-    final marginY = map.height > 4500 ? 1600.0 : (map.height > 2400 ? 600.0 : 150.0);
+    // Patrol around the central compound, perimeter approaches & outer desert ridges across the 20,000x20,000 world!
+    final marginX = map.width > 12000 ? 7800.0 : (map.width > 6000 ? 2200.0 : 150.0);
+    final marginY = map.height > 12000 ? 7800.0 : (map.height > 4500 ? 1600.0 : 150.0);
     for (var tries = 0; tries < 8; tries++) {
       final wx = marginX + _rng.nextDouble() * (map.width - marginX * 2);
       final wy = marginY + _rng.nextDouble() * (map.height - marginY * 2);
@@ -662,36 +671,39 @@ class GameSimulationEngine {
     bot.aiWaypointY = map.height * 0.5;
   }
 
-  /// Precision mobile FPS aim-assist for human players (bots NEVER get magnetic aim-assist!)
-  (double yaw, double pitch, _SimPlayer? lockedTarget) _resolvePrecisionAim(
+  /// True Ballistics Aim Resolution:
+  /// - When [_trueBallistics] is TRUE (default): ZERO magnetic aim-assist — bullets follow exact crosshair (rawYaw, rawPitch)!
+  /// - When [_trueBallistics] is FALSE (optional light mobile assist): ultra-subtle 1.25 deg pull only when already aligned.
+  (double yaw, double pitch) _resolvePrecisionAim(
     _SimPlayer attacker,
     double rawYaw,
     double rawPitch,
     double maxRange,
   ) {
-    if (attacker.isBot) return (rawYaw, rawPitch, null);
+    if (attacker.isBot || _trueBallistics) {
+      return (rawYaw, rawPitch);
+    }
 
     final eyeZ = attacker.z + attacker.eyeHeight;
-    _SimPlayer? bestTarget;
     double bestYaw = rawYaw;
     double bestPitch = rawPitch;
-    double bestScore = 0.088; // ~5.0 deg horizontal cone matching screen-center crosshair lock
+    double bestScore = 0.022; // Ultra-tight ~1.25 deg optional mobile assist cone only
 
     for (final target in _players.values) {
       if (target.id == attacker.id || !target.alive || !target.connected) continue;
       final dx = target.x - attacker.x;
       final dy = target.y - attacker.y;
       final dist = math.sqrt(dx * dx + dy * dy);
-      if (dist > maxRange || dist < 10) continue;
+      if (dist > maxRange || dist < 12) continue;
 
       final toYaw = math.atan2(dy, dx);
       final yawErr = _normalizeAngle(toYaw - rawYaw).abs();
       if (yawErr >= bestScore) continue;
 
-      final targetChestZ = target.z + target.bodyHeight * 0.62;
+      final targetChestZ = target.z + target.bodyHeight * 0.60;
       final toPitch = math.atan2(targetChestZ - eyeZ, dist);
       final pitchErr = (toPitch - rawPitch).abs();
-      if (pitchErr > 0.36) continue; // Supports steep downward sniping from 2nd-floor windows!
+      if (pitchErr > 0.06) continue;
 
       if (map.hasLineOfSight(
         attacker.x,
@@ -702,12 +714,11 @@ class GameSimulationEngine {
         z2: targetChestZ,
       )) {
         bestScore = yawErr;
-        bestYaw = toYaw;
-        bestPitch = toPitch;
-        bestTarget = target;
+        bestYaw = rawYaw + _normalizeAngle(toYaw - rawYaw) * 0.45;
+        bestPitch = rawPitch + (toPitch - rawPitch) * 0.45;
       }
     }
-    return (bestYaw, bestPitch, bestTarget);
+    return (bestYaw, bestPitch);
   }
 
   void _performAttack(_SimPlayer attacker) {
@@ -736,7 +747,7 @@ class GameSimulationEngine {
           other.aiAlertTargetId = attacker.id;
           other.aiAlertTimer = 3.0;
           if (other.aiReactionTimer <= 0) {
-            other.aiReactionTimer = 0.75; // Brief turn-and-locate reaction even when alerted!
+            other.aiReactionTimer = 0.75;
           }
         }
       }
@@ -757,7 +768,7 @@ class GameSimulationEngine {
         final dx = target.x - attacker.x;
         final dy = target.y - attacker.y;
         final dist = math.sqrt(dx * dx + dy * dy);
-        if (dist > spec.range + bulletHitRadius) continue;
+        if (dist > spec.range + torsoHitRadius) continue;
         if ((target.z - attacker.z).abs() > 36) continue;
 
         final angleToTarget = math.atan2(dy, dx);
@@ -780,40 +791,54 @@ class GameSimulationEngine {
       return;
     }
 
-    // Instant Precision 3D Raycast Ballistics!
-    final (aimYaw, aimPitch, _) =
+    // Exact 3D Eye-Origin Ballistic Ray matching Three.js camera look vector 1:1!
+    final (aimYaw, aimPitch) =
         _resolvePrecisionAim(attacker, attacker.angle, attacker.pitch, spec.range);
 
-    final muzzleDist = playerRadius + 6.0;
-    final startX = attacker.x + math.cos(aimYaw) * muzzleDist;
-    final startY = attacker.y + math.sin(aimYaw) * muzzleDist;
-    final startZ = attacker.z + attacker.eyeHeight - 3.5;
+    final startX = attacker.x;
+    final startY = attacker.y;
+    final startZ = attacker.z + attacker.eyeHeight;
 
     _pendingEvents.add(CombatEvent(
       type: 'shot',
-      x: startX,
-      y: startY,
+      x: startX + math.cos(aimYaw) * 18.0,
+      y: startY + math.sin(aimYaw) * 18.0,
       angle: aimYaw,
       actorName: attacker.name,
       weaponId: attacker.weapon.id,
     ));
 
-    final stanceSpreadMult = attacker.stance == PlayerStance.standing ? 0.65 : 0.25;
+    final stanceSpreadMult = attacker.stance == PlayerStance.standing
+        ? 0.85
+        : (attacker.stance == PlayerStance.crouching ? 0.40 : 0.15);
     final count = spec.pellets;
 
     for (var i = 0; i < count; i++) {
-      // Bots have realistic human firing dispersion so gunfights are fair & exciting!
-      final botExtraDispersion = attacker.isBot ? (_rng.nextDouble() - 0.5) * 0.17 : 0.0;
-      final offset = (count > 1
-              ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.025
+      // Bots have realistic human firing dispersion; human match-grade sniper stays pinpoint on crosshair!
+      final botExtraDispersion = attacker.isBot ? (_rng.nextDouble() - 0.5) * 0.16 : 0.0;
+      final yawOffset = (count > 1
+              ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.020
               : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult) +
           botExtraDispersion;
-      final rayYaw = aimYaw + offset;
-      final maxEndX = startX + math.cos(rayYaw) * spec.range;
-      final maxEndY = startY + math.sin(rayYaw) * spec.range;
-      final maxEndZ = startZ + math.tan(aimPitch) * spec.range;
+      final pitchOffset = (count > 1
+              ? (_rng.nextDouble() - 0.5) * spec.spreadRad * 0.55
+              : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult * 0.7) +
+          (attacker.isBot ? (_rng.nextDouble() - 0.5) * 0.06 : 0.0);
 
-      // 1. Check 3D obstacle hit along the ray
+      final rayYaw = aimYaw + yawOffset;
+      final rayPitch = (aimPitch + pitchOffset).clamp(-1.25, 1.15);
+
+      // Exact 3D unit vector (matches Three.js camera.lookAt vector identically!)
+      final cosP = math.cos(rayPitch);
+      final dirX = math.cos(rayYaw) * cosP;
+      final dirY = math.sin(rayYaw) * cosP;
+      final dirZ = math.sin(rayPitch);
+
+      final maxEndX = startX + dirX * spec.range;
+      final maxEndY = startY + dirY * spec.range;
+      final maxEndZ = startZ + dirZ * spec.range;
+
+      // 1. Check 3D obstacle & terrain hill hit along the ray
       final wallT = map.firstBulletObstacleHit(
         startX,
         startY,
@@ -823,33 +848,98 @@ class GameSimulationEngine {
         z2: maxEndZ,
       );
 
-      // 2. Check closest alive enemy hit along the 3D ray before wallT
+      // 2. Check closest alive enemy against TRUE ANATOMICAL 3D HITBOXES (Head / Torso / Legs)!
       _SimPlayer? hitTarget;
       double bestT = wallT ?? 1.01;
       bool isHeadshot = false;
-      // Slightly tighter hitbox against bot bullets so player can dodge/duck behind window sills!
-      final effHitRadius = attacker.isBot ? 18.0 : bulletHitRadius;
+      double zoneDmgMult = 1.0;
 
       for (final target in _players.values) {
         if (target.id == attacker.id || !target.alive || !target.connected) continue;
-        final t = _segmentCircleHitT(
+
+        final isProne = target.stance == PlayerStance.prone;
+        final isCrouch = target.stance == PlayerStance.crouching;
+
+        // Anatomical vertical zone boundaries matching exact rendered 3D Spec-Ops operator proportions!
+        final headBottom = target.z + (isProne ? 6.2 : (isCrouch ? 19.0 : 30.2));
+        final headTop = target.z + (isProne ? 12.2 : (isCrouch ? 27.2 : 39.2));
+        final torsoBottom = target.z + (isProne ? 0.0 : (isCrouch ? 9.5 : 14.2));
+        final legsBottom = target.z - 0.5;
+
+        // First test Head cylinder (tight 4.8 radius -> true sniper headshot skill!)
+        final tHead = _segmentCircleHitT(
           startX,
           startY,
           maxEndX,
           maxEndY,
           target.x,
           target.y,
-          effHitRadius,
+          headHitRadius,
         );
-        if (t == null || t >= bestT) continue;
+        if (tHead != null && tHead < bestT) {
+          final hitDist = tHead * spec.range;
+          final dropZ = (_trueBallistics && attacker.weapon == WeaponType.sniper && hitDist > 700)
+              ? 0.0000055 * (hitDist - 700) * (hitDist - 700)
+              : 0.0;
+          final rayZ = startZ + (maxEndZ - startZ) * tHead - dropZ;
+          if (rayZ >= headBottom && rayZ <= headTop) {
+            bestT = tHead;
+            hitTarget = target;
+            isHeadshot = !attacker.isBot;
+            zoneDmgMult = isHeadshot ? 2.2 : 1.0;
+            continue;
+          }
+        }
 
-        final rayZAtTarget = startZ + (maxEndZ - startZ) * t;
-        final targetBottom = target.z - 8.0;
-        final targetTop = target.z + target.bodyHeight + 10.0;
-        if (rayZAtTarget >= targetBottom && rayZAtTarget <= targetTop) {
-          bestT = t;
-          hitTarget = target;
-          isHeadshot = !attacker.isBot && rayZAtTarget >= target.z + target.bodyHeight * 0.72;
+        // Next test Torso / Chest cylinder (realistic 7.8 radius, or 9.0 when belly-down prone)
+        final tTorso = _segmentCircleHitT(
+          startX,
+          startY,
+          maxEndX,
+          maxEndY,
+          target.x,
+          target.y,
+          isProne ? 9.0 : torsoHitRadius,
+        );
+        if (tTorso != null && tTorso < bestT) {
+          final hitDist = tTorso * spec.range;
+          final dropZ = (_trueBallistics && attacker.weapon == WeaponType.sniper && hitDist > 700)
+              ? 0.0000055 * (hitDist - 700) * (hitDist - 700)
+              : 0.0;
+          final rayZ = startZ + (maxEndZ - startZ) * tTorso - dropZ;
+          if (rayZ >= torsoBottom && rayZ <= headBottom) {
+            bestT = tTorso;
+            hitTarget = target;
+            isHeadshot = false;
+            zoneDmgMult = 1.0;
+            continue;
+          }
+        }
+
+        // Finally test Legs cylinder (6.8 radius, 0.65x realistic limb damage)
+        if (!isProne) {
+          final tLegs = _segmentCircleHitT(
+            startX,
+            startY,
+            maxEndX,
+            maxEndY,
+            target.x,
+            target.y,
+            legHitRadius,
+          );
+          if (tLegs != null && tLegs < bestT) {
+            final hitDist = tLegs * spec.range;
+            final dropZ = (_trueBallistics && attacker.weapon == WeaponType.sniper && hitDist > 700)
+                ? 0.0000055 * (hitDist - 700) * (hitDist - 700)
+                : 0.0;
+            final rayZ = startZ + (maxEndZ - startZ) * tLegs - dropZ;
+            if (rayZ >= legsBottom && rayZ < torsoBottom) {
+              bestT = tLegs;
+              hitTarget = target;
+              isHeadshot = false;
+              zoneDmgMult = 0.65;
+            }
+          }
         }
       }
 
@@ -862,8 +952,8 @@ class GameSimulationEngine {
         id: _nextTracerId++,
         ownerId: attacker.id,
         weapon: attacker.weapon,
-        startX: startX,
-        startY: startY,
+        startX: startX + dirX * 16.0,
+        startY: startY + dirY * 16.0,
         endX: endX,
         endY: endY,
         z: (startZ + endZ) * 0.5,
@@ -871,7 +961,7 @@ class GameSimulationEngine {
 
       if (hitTarget != null) {
         final baseDmg = attacker.isBot ? spec.damage * 0.55 : spec.damage;
-        final finalDmg = isHeadshot ? baseDmg * 1.45 : baseDmg;
+        final finalDmg = baseDmg * zoneDmgMult;
         _applyDamage(attacker, hitTarget, finalDmg, endX, endY, isHeadshot: isHeadshot);
       }
     }

@@ -409,6 +409,12 @@ class SessionController extends ChangeNotifier {
     _hostServer!.returnToLobby();
   }
 
+  void setTrueBallistics(bool enabled) {
+    if (_isHost) {
+      _hostServer?.setTrueBallistics(enabled);
+    }
+  }
+
   void sendInput(PlayerInput input, {bool forceImmediate = false}) {
     final stamped = PlayerInput(
       moveX: input.moveX,

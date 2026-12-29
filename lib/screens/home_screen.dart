@@ -7,6 +7,7 @@ import '../network/native_bridge.dart';
 import '../network/session_controller.dart';
 import 'host_setup_screen.dart';
 import 'join_room_screen.dart';
+import 'settings_screen.dart';
 import 'solo_setup_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -121,6 +122,17 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: Text(s.appTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
+          IconButton(
+            tooltip: s.settingsTitle,
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SettingsScreen(settings: widget.settings),
+                ),
+              );
+            },
+            icon: const Icon(Icons.tune, color: DeltaTheme.sandAccent),
+          ),
           TextButton.icon(
             onPressed: widget.settings.toggleLanguage,
             icon: const Icon(Icons.language, size: 18, color: DeltaTheme.sandAccent),

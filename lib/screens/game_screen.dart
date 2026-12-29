@@ -16,6 +16,7 @@ import '../models/game_models.dart';
 import '../models/weapon.dart';
 import '../network/session_controller.dart';
 import 'result_screen.dart';
+import 'settings_screen.dart';
 
 class GameScreen extends StatefulWidget {
   final SettingsService settings;
@@ -57,6 +58,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   WeaponType _weapon = WeaponType.assault;
   PlayerStance _stance = PlayerStance.standing;
   bool _scoped = false;
+  bool _steadyBreath = false;
   int _sniperZoom = 8; // 4x / 8x / 14x / 20x variable sniper magnification!
   bool _muted = false;
   bool _navigatedOut = false;
@@ -71,6 +73,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _muted = !widget.settings.soundEnabled;
+    widget.session.setTrueBallistics(widget.settings.trueBallistics);
+    widget.settings.addListener(_onSettingsChanged);
     widget.session.addListener(_onSessionUpdated);
     if (_supportsWebView) {
       _init3dEngine();
@@ -84,6 +89,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         }
       },
     );
+  }
+
+  void _onSettingsChanged() {
+    if (_exiting || !mounted) return;
+    widget.session.setTrueBallistics(widget.settings.trueBallistics);
+    _muted = !widget.settings.soundEnabled;
+    final cfgJson = jsonEncode(widget.settings.to3dConfigJson());
+    _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.applySettings($cfgJson);');
+    setState(() {});
   }
 
   @override
@@ -152,6 +166,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       'localPlayerId': widget.session.localPlayerId,
       'localPlayerName': widget.session.localLobbyPlayer?.name ?? widget.settings.playerName,
       'map': widget.session.currentMap.toJson(),
+      'settings': widget.settings.to3dConfigJson(),
     });
     _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.initMap($payload);');
   }
@@ -162,6 +177,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         'window.DeltaEngine3D && window.DeltaEngine3D.updateLook('
         '${_yaw.toStringAsFixed(4)}, ${_pitch.toStringAsFixed(4)}, "${_weapon.id}", $_scoped, $_sniperZoom);';
     _drainJsQueue();
+  }
+
+  void _setSteadyBreath(bool active) {
+    if (_steadyBreath == active) return;
+    setState(() => _steadyBreath = active);
+    _runJsDirect('window.DeltaEngine3D && window.DeltaEngine3D.setSteadyBreath($active);');
   }
 
   void _sync3dWaypoint(Offset? wp) {
@@ -198,7 +219,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final snap = widget.session.latestSnapshot;
     if (snap == null) return;
 
-    final players = widget.session.getInterpolatedPlayers();
+    // Pass authoritative snap.players directly so engine3d.js performs single-stage silky 60fps damping (ZERO double-lerp jitter!)
+    final players = snap.players;
     if (!_yawInitialized) {
       final me = players.where((p) => p.id == widget.session.localPlayerId).firstOrNull;
       if (me != null) {
@@ -225,6 +247,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _exiting = true;
     WidgetsBinding.instance.removeObserver(this);
     _inputPump?.cancel();
+    widget.settings.removeListener(_onSettingsChanged);
     widget.session.removeListener(_onSessionUpdated);
     _shutdown3dEngine();
     super.dispose();
@@ -235,6 +258,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _exiting = true;
     _navigatedOut = true;
     _inputPump?.cancel();
+    widget.settings.removeListener(_onSettingsChanged);
     widget.session.removeListener(_onSessionUpdated);
     _shutdown3dEngine();
 
@@ -291,6 +315,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       _navigatedOut = true;
       _exiting = true;
       _inputPump?.cancel();
+      widget.settings.removeListener(_onSettingsChanged);
       widget.session.removeListener(_onSessionUpdated);
       _shutdown3dEngine();
       Navigator.of(context).pushReplacement(
@@ -308,6 +333,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       _navigatedOut = true;
       _exiting = true;
       _inputPump?.cancel();
+      widget.settings.removeListener(_onSettingsChanged);
       widget.session.removeListener(_onSessionUpdated);
       _shutdown3dEngine();
       Navigator.of(context).pop();
@@ -322,22 +348,25 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
   void _applyLookDelta(Offset delta) {
     final double baseSens;
+    final double userMult;
     if (_scoped && _weapon == WeaponType.sniper) {
       baseSens = _sniperZoom >= 20
-          ? 0.00045
-          : (_sniperZoom >= 14 ? 0.00068 : (_sniperZoom >= 8 ? 0.00115 : 0.0020));
+          ? 0.00038
+          : (_sniperZoom >= 14 ? 0.00058 : (_sniperZoom >= 8 ? 0.00105 : 0.00185));
+      userMult = widget.settings.scopeSensitivity;
     } else if (_scoped) {
-      baseSens = 0.0034;
+      baseSens = 0.0028;
+      userMult = widget.settings.scopeSensitivity;
     } else {
-      baseSens = 0.0052;
+      baseSens = 0.0046;
+      userMult = widget.settings.aimSensitivity;
     }
-    // Smooth precision acceleration curve: ultra-fine micro-aim for slow drags, responsive turn on flicks!
+    // Linear, ultra-predictable precision touch curve (NO jumpy camera spikes!)
     final speed = delta.distance;
-    final curve = (0.72 + (speed / 28.0).clamp(0.0, 0.72));
-    final sens = baseSens * curve * widget.settings.aimSensitivity;
+    final curve = _scoped ? 1.0 : (0.85 + (speed / 36.0).clamp(0.0, 0.35));
+    final sens = baseSens * curve * userMult;
     _yaw += delta.dx * sens;
-    // Allow steep downward aiming (-1.05 rad) through 2nd-floor building windows!
-    _pitch = (_pitch - delta.dy * sens * 0.78).clamp(-1.05, 0.85);
+    _pitch = (_pitch - delta.dy * sens * 0.80).clamp(-1.08, 0.88);
     _sync3dLook();
   }
 
@@ -492,6 +521,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('settings'),
+                    icon: const Icon(Icons.tune, color: DeltaTheme.sandAccent),
+                    label: Text(s.settingsTitle),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
                     onPressed: () => Navigator.of(ctx).pop('rename'),
                     icon: const Icon(Icons.edit, color: DeltaTheme.sandAccent),
                     label: Text(s.editPlayerNameBtn),
@@ -542,6 +577,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (action == 'map') {
       _openTacticalMap(s);
       return;
+    }
+    if (action == 'settings') {
+      _dialogOpen = true;
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => SettingsScreen(settings: widget.settings)),
+      );
+      _dialogOpen = false;
+      if (!mounted || _exiting) return;
     }
     if (action == 'rename') {
       _dialogOpen = true;
@@ -845,6 +888,47 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 ),
               ),
 
+            if (isAlive && _scoped && _weapon == WeaponType.sniper)
+              Positioned(
+                left: 16,
+                top: MediaQuery.of(context).size.height * 0.44,
+                child: GestureDetector(
+                  onTap: () => _setSteadyBreath(!_steadyBreath),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _steadyBreath
+                          ? DeltaTheme.success.withValues(alpha: 0.88)
+                          : Colors.black.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: _steadyBreath ? Colors.white : DeltaTheme.sandAccent,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.air,
+                          size: 16,
+                          color: _steadyBreath ? Colors.black : DeltaTheme.sandAccent,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          s.holdBreathBtn,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: _steadyBreath ? Colors.black : Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
             if (!isAlive)
               Align(
                 alignment: Alignment.bottomCenter,
@@ -899,7 +983,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                       _unlockAudio();
                       setState(() {
                         _weapon = w;
-                        if (!WeaponSpec.of(w).supportsScope) _scoped = false;
+                        if (!WeaponSpec.of(w).supportsScope) {
+                          _scoped = false;
+                          _steadyBreath = false;
+                        }
                       });
                       _sync3dLook();
                       _pushInput(force: true);
@@ -912,7 +999,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     onToggleScope: () {
                       _unlockAudio();
                       if (WeaponSpec.of(_weapon).supportsScope) {
-                        setState(() => _scoped = !_scoped);
+                        setState(() {
+                          _scoped = !_scoped;
+                          if (!_scoped) _steadyBreath = false;
+                        });
                         _sync3dLook();
                       }
                     },
