@@ -39,6 +39,7 @@ class _SimPlayer {
   double aiDecisionTimer = 0;
   double aiAimJitter = 0;
   double aiReactionTimer = 0;
+  double aiPauseTimer = 0;
   String? aiAlertTargetId;
   double aiAlertTimer = 0;
 
@@ -369,7 +370,8 @@ class GameSimulationEngine {
 
       final wSpec = WeaponSpec.of(p.weapon);
       var speed = baseMoveSpeed * wSpec.moveSpeedBonus;
-      if (p.isBot) speed *= 0.80;
+      // Realistic calm human tactical foot speed for AI soldiers (steady & aimable through sniper optics!)
+      if (p.isBot) speed *= 0.48;
       if (p.boostTimer > 0) speed *= 1.22;
 
       var mx = input.moveX;
@@ -502,17 +504,19 @@ class GameSimulationEngine {
     ));
   }
 
-  /// Fair, Balanced Tactical AI:
-  /// - Natural 120-degree forward vision cone (NO psychic awareness!)
-  /// - 1.10s-1.55s human target acquisition & aim-up delay before first shot (NO instant snap-fire!)
-  /// - Respects indoor building & 2nd-floor window concealment so players can snipe safely from inside!
-  /// - Realistic human aim dispersion & fair fire rhythm so player & AI have equal tactical opportunity!
+  /// Fair, Realistic Tactical AI:
+  /// - Calm, steady human soldier pace (NO frantic arcade back-and-forth dashing!)
+  /// - Plants feet to aim & fire steadily; pauses briefly at patrol waypoints to scan the horizon
+  /// - Natural 120-degree forward vision cone + 1.10s-1.55s acquisition delay + indoor window stealth
   void _updateBotAi(_SimPlayer bot, double dt) {
     bot.aiDecisionTimer -= dt;
     if (bot.aiDecisionTimer <= 0) {
-      bot.aiDecisionTimer = 1.0 + _rng.nextDouble() * 1.4;
+      bot.aiDecisionTimer = 2.6 + _rng.nextDouble() * 1.8;
       bot.aiStrafeDir = _rng.nextBool() ? 1.0 : -1.0;
-      bot.aiAimJitter = (_rng.nextDouble() - 0.5) * 0.34;
+      bot.aiAimJitter = (_rng.nextDouble() - 0.5) * 0.30;
+    }
+    if (bot.aiPauseTimer > 0) {
+      bot.aiPauseTimer = math.max(0, bot.aiPauseTimer - dt);
     }
 
     _SimPlayer? target;
@@ -577,7 +581,11 @@ class GameSimulationEngine {
 
       // Realistic human turning speed (no instant 180-degree snap!)
       final turnStep = _normalizeAngle(desiredAngle - bot.angle);
-      final newAngle = bot.angle + turnStep.clamp(-2.0 * dt, 2.0 * dt);
+      final newAngle = bot.angle + turnStep.clamp(-1.8 * dt, 1.8 * dt);
+
+      final aimErr = _normalizeAngle(desiredAngle - newAngle).abs();
+      final shouldFire =
+          bot.aiReactionTimer <= 0 && aimErr < 0.20 && _rng.nextDouble() < 0.28;
 
       WeaponType chosenWeapon;
       double mx = 0;
@@ -585,29 +593,31 @@ class GameSimulationEngine {
 
       if (bestDist < 72) {
         chosenWeapon = WeaponType.knife;
-        mx = math.cos(desiredAngle) * 0.85;
-        my = math.sin(desiredAngle) * 0.85;
+        mx = math.cos(desiredAngle) * 0.55;
+        my = math.sin(desiredAngle) * 0.55;
       } else if (bestDist < 190) {
         chosenWeapon = WeaponType.shotgun;
-        final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
-        mx = math.cos(strafe) * 0.75;
-        my = math.sin(strafe) * 0.75;
+        // Steady tactical stance: plant feet when aiming/firing, slow controlled sidestep otherwise
+        if (!shouldFire && bot.aiDecisionTimer > 1.8) {
+          final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
+          mx = math.cos(strafe) * 0.34;
+          my = math.sin(strafe) * 0.34;
+        }
       } else if (bestDist < 470) {
         chosenWeapon = bot.colorIndex % 2 == 0 ? WeaponType.assault : WeaponType.smg;
-        final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
-        mx = math.cos(strafe) * 0.65 + math.cos(desiredAngle) * 0.22;
-        my = math.sin(strafe) * 0.65 + math.sin(desiredAngle) * 0.22;
+        // Real soldier behavior: hold steady while shooting, slow deliberate reposition between bursts!
+        if (!shouldFire && bot.aiDecisionTimer > 2.2) {
+          final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
+          mx = math.cos(strafe) * 0.32;
+          my = math.sin(strafe) * 0.32;
+        }
       } else {
         chosenWeapon = WeaponType.assault;
-        final strafe = desiredAngle + (math.pi / 2) * bot.aiStrafeDir;
-        mx = math.cos(strafe) * 0.45 + math.cos(desiredAngle) * 0.35;
-        my = math.sin(strafe) * 0.45 + math.sin(desiredAngle) * 0.35;
+        if (!shouldFire && bot.aiDecisionTimer > 2.0) {
+          mx = math.cos(desiredAngle) * 0.35;
+          my = math.sin(desiredAngle) * 0.35;
+        }
       }
-
-      final aimErr = _normalizeAngle(desiredAngle - newAngle).abs();
-      // Measured burst firing only after full acquisition delay & aligned aim
-      final shouldFire =
-          bot.aiReactionTimer <= 0 && aimErr < 0.20 && _rng.nextDouble() < 0.30;
 
       bot.lastInput = PlayerInput(
         moveX: mx,
@@ -621,21 +631,39 @@ class GameSimulationEngine {
       return;
     }
 
-    // Patrol compound lanes, open gates, and outer desert areas naturally!
+    // Calm, natural military patrol: steady walk -> brief horizon scan pause -> next waypoint!
     final wdx = bot.aiWaypointX - bot.x;
     final wdy = bot.aiWaypointY - bot.y;
     final wDist = math.sqrt(wdx * wdx + wdy * wdy);
-    if (wDist < 58 || (bot.aiDecisionTimer < 0.05 && _rng.nextDouble() < 0.20)) {
-      _pickNewBotWaypoint(bot);
+    if (wDist < 62) {
+      if (bot.aiPauseTimer <= 0) {
+        bot.aiPauseTimer = 1.8 + _rng.nextDouble() * 1.4; // Pause calmly & scan horizon!
+        _pickNewBotWaypoint(bot);
+      }
+    }
+
+    if (bot.aiPauseTimer > 0) {
+      // Standing calmly on lookout scanning slowly left/right
+      final scanAngle = bot.angle + math.sin(_elapsedTimeSec * 0.8 + bot.colorIndex) * 0.45 * dt;
+      bot.lastInput = PlayerInput(
+        moveX: 0,
+        moveY: 0,
+        aimAngle: scanAngle,
+        aimPitch: 0,
+        firing: false,
+        weapon: WeaponType.assault,
+        stance: PlayerStance.standing,
+      );
+      return;
     }
 
     final moveAngle = math.atan2(wdy, wdx);
     final turnStep = _normalizeAngle(moveAngle - bot.angle);
-    final newAngle = bot.angle + turnStep.clamp(-2.2 * dt, 2.2 * dt);
+    final newAngle = bot.angle + turnStep.clamp(-1.8 * dt, 1.8 * dt);
 
     bot.lastInput = PlayerInput(
-      moveX: math.cos(moveAngle) * 0.85,
-      moveY: math.sin(moveAngle) * 0.85,
+      moveX: math.cos(moveAngle) * 0.62,
+      moveY: math.sin(moveAngle) * 0.62,
       aimAngle: newAngle,
       aimPitch: 0,
       firing: false,

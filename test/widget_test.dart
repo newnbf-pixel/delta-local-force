@@ -289,7 +289,7 @@ void main() {
       expect(sim.result?.reason, 'all_disconnected');
     });
 
-    test('AI bots patrol standing boldly without auto-crouching/hiding', () {
+    test('AI bots patrol at a calm, realistic aimable pace without frantic dashing or auto-hiding', () {
       final sim = GameSimulationEngine(map: GameMap.desertOutpost, mode: MatchMode.endless);
       sim.startMatch(const [
         LobbyPlayer(id: 'p1', name: 'Player', isHost: true, ready: true, connected: true, colorIndex: 0),
@@ -297,13 +297,23 @@ void main() {
       ]);
 
       final startBot = sim.step(0).players.firstWhere((p) => p.id == 'bot_1');
+      var prevX = startBot.x;
+      var prevY = startBot.y;
+      var maxSpeed = 0.0;
       WorldSnapshot? latest;
       for (var i = 0; i < 110; i++) {
         latest = sim.step(0.05);
+        final cur = latest.players.firstWhere((p) => p.id == 'bot_1');
+        final stepDist = math.sqrt(math.pow(cur.x - prevX, 2) + math.pow(cur.y - prevY, 2));
+        final speed = stepDist / 0.05;
+        if (speed > maxSpeed) maxSpeed = speed;
+        prevX = cur.x;
+        prevY = cur.y;
       }
       final afterBot = latest!.players.firstWhere((p) => p.id == 'bot_1');
       final dist = math.sqrt(math.pow(afterBot.x - startBot.x, 2) + math.pow(afterBot.y - startBot.y, 2));
       expect(dist, greaterThan(20));
+      expect(maxSpeed, lessThan(115.0), reason: 'Soldiers must walk at a calm, aimable human speed!');
       expect(afterBot.stance, PlayerStance.standing);
     });
   });
