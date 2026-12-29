@@ -184,6 +184,20 @@
       box-shadow: 0 4px 12px rgba(0,0,0,0.55);
       pointer-events: none;
     }
+
+    /* Directional Bullet Hit-Arc Indicator (shows exact enemy fire direction!) */
+    #hit-dir-indicator {
+      position: fixed; top: 50%; left: 50%;
+      width: 154px; height: 154px;
+      margin-left: -77px; margin-top: -77px;
+      border-radius: 50%;
+      border: 7px solid transparent;
+      border-top-color: rgba(255, 42, 42, 0.94);
+      filter: drop-shadow(0 0 8px rgba(255, 30, 30, 0.85));
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.10s ease-out;
+    }
   </style>
 </head>
 <body>
@@ -198,6 +212,7 @@
     <div class="ch-dot"></div>
   </div>
   <div id="hitmarker"></div>
+  <div id="hit-dir-indicator"></div>
 
   <div id="scope-overlay">
     <div id="scope-ring"></div>

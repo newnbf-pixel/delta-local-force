@@ -379,7 +379,10 @@ class CombatEvent {
   final String type; // shot, knife, hit, kill, pickup, disconnect
   final double x;
   final double y;
+  final double? hitZ;
   final double angle;
+  final String? actorId;
+  final String? targetId;
   final String? actorName;
   final String? targetName;
   final String? weaponId;
@@ -389,7 +392,10 @@ class CombatEvent {
     required this.type,
     required this.x,
     required this.y,
+    this.hitZ,
     this.angle = 0,
+    this.actorId,
+    this.targetId,
     this.actorName,
     this.targetName,
     this.weaponId,
@@ -400,7 +406,10 @@ class CombatEvent {
         't': type,
         'x': double.parse(x.toStringAsFixed(1)),
         'y': double.parse(y.toStringAsFixed(1)),
+        if (hitZ != null) 'z': double.parse(hitZ!.toStringAsFixed(1)),
         'a': double.parse(angle.toStringAsFixed(3)),
+        if (actorId != null) 'aid': actorId,
+        if (targetId != null) 'tid': targetId,
         if (actorName != null) 'an': actorName,
         if (targetName != null) 'tn': targetName,
         if (weaponId != null) 'w': weaponId,
@@ -411,7 +420,10 @@ class CombatEvent {
         type: json['t'] as String,
         x: (json['x'] as num?)?.toDouble() ?? 0,
         y: (json['y'] as num?)?.toDouble() ?? 0,
+        hitZ: (json['z'] as num?)?.toDouble(),
         angle: (json['a'] as num?)?.toDouble() ?? 0,
+        actorId: json['aid'] as String?,
+        targetId: json['tid'] as String?,
         actorName: json['an'] as String?,
         targetName: json['tn'] as String?,
         weaponId: json['w'] as String?,

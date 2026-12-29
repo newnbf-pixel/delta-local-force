@@ -82,7 +82,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     }
 
     _inputPump = Timer.periodic(
-      const Duration(milliseconds: 50),
+      const Duration(milliseconds: 33),
       (_) {
         if (!_exiting && !_dialogOpen) {
           _pushInput();

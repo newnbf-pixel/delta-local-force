@@ -166,6 +166,7 @@ class TacticalTouchControls extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Clear 3-Stance Tactical Selector: Stand / Crouch / Prone (Lying flat on ground!)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -180,14 +181,16 @@ class TacticalTouchControls extends StatelessWidget {
                           icon: Icons.airline_seat_recline_normal,
                           label: s.stanceCrouch,
                           active: stance == PlayerStance.crouching,
+                          activeColor: const Color(0xFFFFB74D),
                           onTap: () => onSelectStance(PlayerStance.crouching),
                         ),
                         const SizedBox(width: 6),
                         _MiniStanceBtn(
-                          icon: Icons.visibility_off,
-                          label: hidden ? s.hiddenBadge : s.stanceProne,
-                          active: stance == PlayerStance.prone || hidden,
+                          icon: Icons.airline_seat_flat,
+                          label: s.stanceProne,
+                          active: stance == PlayerStance.prone,
                           activeColor: DeltaTheme.success,
+                          badgeDot: hidden,
                           onTap: () => onSelectStance(PlayerStance.prone),
                         ),
                       ],
@@ -202,7 +205,7 @@ class TacticalTouchControls extends StatelessWidget {
                   ],
                 ),
 
-                // Right side: Variable 4x-20x Sniper Zoom + Scope/Sight + Big Aim-While-Firing Button
+                // Right side: Variable 4x-20x Sniper Zoom + Scope/Sight + Zero-Latency Instant-Fire Trigger!
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -286,21 +289,29 @@ class TacticalTouchControls extends StatelessWidget {
                       const SizedBox(height: 12),
                     ],
 
-                    // Big Aim-While-Firing button: hold AND drag thumb to track enemies smoothly!
-                    GestureDetector(
-                      onPanDown: (_) => onFireButtonChanged(true),
-                      onPanUpdate: onFireDragAim,
-                      onPanEnd: (_) => onFireButtonChanged(false),
-                      onPanCancel: () => onFireButtonChanged(false),
+                    // Zero-Latency Raw Pointer Fire Trigger: fires IMMEDIATELY on touch-down,
+                    // unleashes full-auto while held, AND smoothly tracks aim when dragging!
+                    Listener(
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: (_) => onFireButtonChanged(true),
+                      onPointerMove: (ev) => onFireDragAim(
+                        DragUpdateDetails(
+                          globalPosition: ev.position,
+                          localPosition: ev.localPosition,
+                          delta: ev.delta,
+                        ),
+                      ),
+                      onPointerUp: (_) => onFireButtonChanged(false),
+                      onPointerCancel: (_) => onFireButtonChanged(false),
                       child: SizedBox(
-                        width: 84,
-                        height: 84,
+                        width: 88,
+                        height: 88,
                         child: Stack(
                           alignment: Alignment.center,
                           children: [
                             Container(
-                              width: 84,
-                              height: 84,
+                              width: 88,
+                              height: 88,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 gradient: const RadialGradient(
@@ -309,7 +320,7 @@ class TacticalTouchControls extends StatelessWidget {
                                 border: Border.all(color: Colors.white70, width: 2.5),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.52),
+                                    color: Colors.black.withValues(alpha: 0.55),
                                     blurRadius: 10,
                                   ),
                                 ],
@@ -318,14 +329,14 @@ class TacticalTouchControls extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.my_location, color: Colors.white, size: 22),
+                                  const Icon(Icons.my_location, color: Colors.white, size: 24),
                                   const SizedBox(height: 2),
                                   Text(
                                     s.fireBtn,
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w900,
-                                      fontSize: 13,
+                                      fontSize: 13.5,
                                     ),
                                   ),
                                 ],
@@ -333,8 +344,8 @@ class TacticalTouchControls extends StatelessWidget {
                             ),
                             if (cdFrac > 0.04)
                               SizedBox(
-                                width: 84,
-                                height: 84,
+                                width: 88,
+                                height: 88,
                                 child: CircularProgressIndicator(
                                   value: 1.0 - cdFrac,
                                   strokeWidth: 4,
@@ -402,6 +413,7 @@ class _MiniStanceBtn extends StatelessWidget {
   final String label;
   final bool active;
   final Color activeColor;
+  final bool badgeDot;
   final VoidCallback onTap;
 
   const _MiniStanceBtn({
@@ -409,6 +421,7 @@ class _MiniStanceBtn extends StatelessWidget {
     required this.label,
     required this.active,
     this.activeColor = DeltaTheme.sandAccent,
+    this.badgeDot = false,
     required this.onTap,
   });
 
@@ -417,27 +430,41 @@ class _MiniStanceBtn extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: active
-              ? activeColor.withValues(alpha: 0.9)
-              : Colors.black.withValues(alpha: 0.58),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: active ? Colors.white : Colors.white30),
+              ? activeColor.withValues(alpha: 0.94)
+              : Colors.black.withValues(alpha: 0.66),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: active ? Colors.white : Colors.white38,
+            width: active ? 1.6 : 1.0,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: active ? Colors.black : Colors.white),
-            const SizedBox(width: 4),
+            Icon(icon, size: 17, color: active ? Colors.black : Colors.white),
+            const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
                 color: active ? Colors.black : Colors.white,
-                fontWeight: FontWeight.w800,
-                fontSize: 11,
+                fontWeight: FontWeight.w900,
+                fontSize: 12,
               ),
             ),
+            if (badgeDot) ...[
+              const SizedBox(width: 4),
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: active ? Colors.black : DeltaTheme.success,
+                ),
+              ),
+            ],
           ],
         ),
       ),

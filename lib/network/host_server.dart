@@ -563,7 +563,7 @@ class HostGameServer {
     _broadcastSnapshot(initialSnap);
 
     _tickTimer = Timer.periodic(
-      const Duration(milliseconds: 50),
+      const Duration(milliseconds: 33),
       (_) {
         final sim = _sim;
         if (sim == null || sim.isPaused) return;

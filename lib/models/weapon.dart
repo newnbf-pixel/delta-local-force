@@ -57,10 +57,10 @@ class WeaponSpec {
   static const Map<WeaponType, WeaponSpec> specs = {
     WeaponType.assault: WeaponSpec(
       type: WeaponType.assault,
-      damage: 25,
+      damage: 24,
       range: 2400,
-      cooldownSec: 0.13,
-      projectileSpeed: 1450,
+      cooldownSec: 0.085, // Crisp ~705 RPM full-auto M4A1 cadence
+      projectileSpeed: 2200,
       spreadRad: 0.011,
       supportsScope: true,
       scopeFov: 40, // 2x Holographic Tactical Sight
@@ -69,54 +69,54 @@ class WeaponSpec {
       type: WeaponType.sniper,
       damage: 78, // Chest: 78 dmg; True Headshot (2.2x): 171 dmg (1-shot kill!); Limb (0.65x): 51 dmg
       range: 9500, // True multi-kilometer long-range sniping across 20,000x20,000 world!
-      cooldownSec: 1.35,
-      projectileSpeed: 2800,
+      cooldownSec: 0.90, // Crisp tactical bolt-action cycle
+      projectileSpeed: 3400,
       spreadRad: 0.0002, // Match-grade pinpoint barrel precision
-      postShotSlowSec: 0.40,
-      postShotSpeedFactor: 0.70,
+      postShotSlowSec: 0.28,
+      postShotSpeedFactor: 0.78,
       moveSpeedBonus: 0.96,
       supportsScope: true,
       scopeFov: 16, // Variable 4x / 8x / 14x / 20x Long-Range Mil-Dot Optic
     ),
     WeaponType.smg: WeaponSpec(
       type: WeaponType.smg,
-      damage: 18,
-      range: 950,
-      cooldownSec: 0.095,
-      projectileSpeed: 1150,
-      spreadRad: 0.025,
-      moveSpeedBonus: 1.08,
+      damage: 17,
+      range: 980,
+      cooldownSec: 0.068, // Rapid ~880 RPM CQB MP5 burst
+      projectileSpeed: 1850,
+      spreadRad: 0.023,
+      moveSpeedBonus: 1.06,
       supportsScope: true,
       scopeFov: 48,
     ),
     WeaponType.shotgun: WeaponSpec(
       type: WeaponType.shotgun,
       damage: 20,
-      range: 360,
-      cooldownSec: 0.86,
-      projectileSpeed: 980,
+      range: 380,
+      cooldownSec: 0.56, // Snappy tactical pump cycle
+      projectileSpeed: 1450,
       pellets: 6,
-      spreadRad: 0.13,
-      postShotSlowSec: 0.25,
-      postShotSpeedFactor: 0.78,
+      spreadRad: 0.125,
+      postShotSlowSec: 0.18,
+      postShotSpeedFactor: 0.82,
     ),
     WeaponType.pistol: WeaponSpec(
       type: WeaponType.pistol,
-      damage: 30,
-      range: 800,
-      cooldownSec: 0.28,
-      projectileSpeed: 1050,
+      damage: 28,
+      range: 850,
+      cooldownSec: 0.16, // Fast semi-auto M9 trigger response
+      projectileSpeed: 1650,
       spreadRad: 0.009,
-      moveSpeedBonus: 1.05,
+      moveSpeedBonus: 1.04,
     ),
     WeaponType.knife: WeaponSpec(
       type: WeaponType.knife,
       damage: 65,
       range: 76,
-      cooldownSec: 0.28,
+      cooldownSec: 0.22,
       projectileSpeed: 0,
       meleeHalfAngleRad: math.pi / 2.8,
-      moveSpeedBonus: 1.18,
+      moveSpeedBonus: 1.12,
     ),
   };
 

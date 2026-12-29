@@ -31,6 +31,7 @@ class _SimPlayer {
   int score = 0;
   int streak = 0;
   PlayerInput lastInput = const PlayerInput();
+  bool fireBuffered = false;
 
   // Tactical AI state (realistic human-like vision cone + reaction delay)
   double aiWaypointX = 1200;
@@ -161,10 +162,10 @@ class GameSimulationEngine {
   static const double headHitRadius = 4.8;
   static const double torsoHitRadius = 7.8;
   static const double legHitRadius = 6.8;
-  static const double baseMoveSpeed = 240.0;
-  static const double sprintFactor = 1.56; // Fast athletic sprint across the 20km open desert
-  static const double crouchSpeedFactor = 0.58; // Quiet stealth crouch
-  static const double proneSpeedFactor = 0.27; // Slow realistic army-crawl when prone
+  static const double baseMoveSpeed = 148.0; // Realistic athletic tactical jog
+  static const double sprintFactor = 1.32; // Controlled tactical sprint (zero cartoon super-speed!)
+  static const double crouchSpeedFactor = 0.56; // Quiet stealth crouch-walk
+  static const double proneSpeedFactor = 0.30; // Realistic army low-crawl on ground
   static const double countdownDuration = 3.0;
   static const double pickupRadius = 38.0;
 
@@ -293,6 +294,9 @@ class GameSimulationEngine {
     final p = _players[playerId];
     if (p == null || !p.alive || !p.connected || p.isBot) return;
     p.lastInput = input;
+    if (input.firing) {
+      p.fireBuffered = true;
+    }
   }
 
   void markDisconnected(String playerId) {
@@ -386,8 +390,8 @@ class GameSimulationEngine {
       final wSpec = WeaponSpec.of(p.weapon);
       var speed = baseMoveSpeed * wSpec.moveSpeedBonus;
       // Realistic calm human tactical foot speed for AI soldiers (steady & aimable through sniper optics!)
-      if (p.isBot) speed *= 0.48;
-      if (p.boostTimer > 0) speed *= 1.22;
+      if (p.isBot) speed *= 0.66;
+      if (p.boostTimer > 0) speed *= 1.18;
 
       var mx = input.moveX;
       var my = input.moveY;
@@ -444,7 +448,8 @@ class GameSimulationEngine {
         }
       }
 
-      if (input.firing && p.cooldown <= 0) {
+      if ((input.firing || p.fireBuffered) && p.cooldown <= 0) {
+        p.fireBuffered = false;
         _performAttack(p);
       }
     }
@@ -801,7 +806,9 @@ class GameSimulationEngine {
         type: 'knife',
         x: attacker.x,
         y: attacker.y,
+        hitZ: attacker.z + attacker.eyeHeight - 4.0,
         angle: attacker.angle,
+        actorId: attacker.id,
         actorName: attacker.name,
         weaponId: attacker.weapon.id,
       ));
@@ -829,7 +836,7 @@ class GameSimulationEngine {
           continue;
         }
         final dmg = attacker.isBot ? spec.damage * 0.6 : spec.damage;
-        _applyDamage(attacker, target, dmg, target.x, target.y, isHeadshot: false);
+        _applyDamage(attacker, target, dmg, target.x, target.y, target.z + target.bodyHeight * 0.6, isHeadshot: false);
       }
       return;
     }
@@ -846,7 +853,9 @@ class GameSimulationEngine {
       type: 'shot',
       x: startX + math.cos(aimYaw) * 18.0,
       y: startY + math.sin(aimYaw) * 18.0,
+      hitZ: startZ - 2.0,
       angle: aimYaw,
+      actorId: attacker.id,
       actorName: attacker.name,
       weaponId: attacker.weapon.id,
     ));
@@ -1005,7 +1014,18 @@ class GameSimulationEngine {
       if (hitTarget != null) {
         final baseDmg = attacker.isBot ? spec.damage * 0.55 : spec.damage;
         final finalDmg = baseDmg * zoneDmgMult;
-        _applyDamage(attacker, hitTarget, finalDmg, endX, endY, isHeadshot: isHeadshot);
+        _applyDamage(attacker, hitTarget, finalDmg, endX, endY, endZ, isHeadshot: isHeadshot);
+      } else if (wallT != null && (i == 0 || i == count - 1)) {
+        // Spawn dust / stone ricochet impact puff where bullet hits wall or sand!
+        _pendingEvents.add(CombatEvent(
+          type: 'impact',
+          x: endX,
+          y: endY,
+          hitZ: endZ,
+          angle: rayYaw,
+          actorId: attacker.id,
+          weaponId: attacker.weapon.id,
+        ));
       }
     }
   }
@@ -1015,7 +1035,8 @@ class GameSimulationEngine {
     _SimPlayer target,
     double damage,
     double hitX,
-    double hitY, {
+    double hitY,
+    double hitZ, {
     required bool isHeadshot,
   }) {
     if (!target.alive) return;
@@ -1036,10 +1057,17 @@ class GameSimulationEngine {
     target.hp = math.max(0, target.hp - remainingDmg);
     target.revealTimer = 0.9;
 
+    // Angle FROM target TOWARD attacker (drives realistic directional hit-arc & stagger direction!)
+    final fromAttackerAngle = math.atan2(attacker.y - target.y, attacker.x - target.x);
+
     _pendingEvents.add(CombatEvent(
       type: 'hit',
       x: hitX,
       y: hitY,
+      hitZ: hitZ,
+      angle: fromAttackerAngle,
+      actorId: attacker.id,
+      targetId: target.id,
       actorName: attacker.name,
       targetName: target.name,
       weaponId: isHeadshot ? 'headshot' : attacker.weapon.id,
@@ -1059,9 +1087,13 @@ class GameSimulationEngine {
         type: 'kill',
         x: target.x,
         y: target.y,
+        hitZ: hitZ,
+        angle: fromAttackerAngle,
+        actorId: attacker.id,
+        targetId: target.id,
         actorName: attacker.name,
         targetName: target.name,
-        weaponId: attacker.weapon.id,
+        weaponId: isHeadshot ? 'headshot' : attacker.weapon.id,
         points: killPoints,
       ));
     }

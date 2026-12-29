@@ -586,15 +586,68 @@ window.DeltaAudio3D = (function () {
     const c = ensureContext();
     if (!c || muted) return;
     const now = c.currentTime;
+    // Heavy ballistic Kevlar punch + sharp bullet crack
     const osc = c.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(110, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+    osc.frequency.setValueAtTime(125, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.17);
     const env = c.createGain();
-    env.gain.setValueAtTime(0.82, now);
-    env.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    env.gain.setValueAtTime(0.88, now);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
     osc.connect(env); env.connect(compressor);
-    osc.start(now); osc.stop(now + 0.2);
+    osc.start(now); osc.stop(now + 0.21);
+
+    const nSrc = c.createBufferSource();
+    nSrc.buffer = noiseBuffer;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1350;
+    bp.Q.value = 1.4;
+    const nEnv = c.createGain();
+    nEnv.gain.setValueAtTime(0.45, now);
+    nEnv.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    nSrc.connect(bp); bp.connect(nEnv); nEnv.connect(compressor);
+    nSrc.start(now, Math.random()); nSrc.stop(now + 0.075);
+  }
+
+  function playBulletImpactFlesh(sx, sz, lx, lz, lYaw, isHeadshot) {
+    const c = ensureContext();
+    if (!c || muted) return;
+    const { gain, pan } = spatialGainAndPan(sx, sz, lx, lz, lYaw);
+    if (gain < 0.03) return;
+    const now = c.currentTime;
+    const nSrc = c.createBufferSource();
+    nSrc.buffer = noiseBuffer;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = isHeadshot ? 1950 : 620;
+    bp.Q.value = isHeadshot ? 2.4 : 1.6;
+    const env = c.createGain();
+    env.gain.setValueAtTime((isHeadshot ? 0.62 : 0.42) * gain, now);
+    env.gain.exponentialRampToValueAtTime(0.001, now + (isHeadshot ? 0.09 : 0.065));
+    nSrc.connect(bp); bp.connect(env);
+    connectSpatial(env, pan, 1.0, 0.12);
+    nSrc.start(now, Math.random()); nSrc.stop(now + 0.10);
+  }
+
+  function playBulletRicochet(sx, sz, lx, lz, lYaw) {
+    const c = ensureContext();
+    if (!c || muted) return;
+    const { gain, pan } = spatialGainAndPan(sx, sz, lx, lz, lYaw);
+    if (gain < 0.04) return;
+    const now = c.currentTime;
+    const nSrc = c.createBufferSource();
+    nSrc.buffer = noiseBuffer;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 900 + Math.random() * 550;
+    bp.Q.value = 2.2;
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.24 * gain, now);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    nSrc.connect(bp); bp.connect(env);
+    connectSpatial(env, pan, 1.0, 0.18);
+    nSrc.start(now, Math.random()); nSrc.stop(now + 0.065);
   }
 
   function playKillConfirm(isHeadshot) {
@@ -634,7 +687,7 @@ window.DeltaAudio3D = (function () {
     const c = ensureContext();
     if (!c || muted) return;
     lastStepDist += distMoved;
-    const stride = stance === 2 ? 62 : (stance === 1 ? 48 : (sprinting ? 30 : 38));
+    const stride = stance === 2 ? 42 : (stance === 1 ? 38 : (sprinting ? 28 : 34));
     if (lastStepDist >= stride) {
       lastStepDist = 0;
       const now = c.currentTime;
@@ -645,7 +698,7 @@ window.DeltaAudio3D = (function () {
       lp.frequency.value = 340 + Math.random() * 170;
       lp.Q.value = 1.5;
       const env = c.createGain();
-      const vol = stance === 2 ? 0.05 : (stance === 1 ? 0.09 : (sprinting ? 0.26 : 0.18));
+      const vol = stance === 2 ? 0.06 : (stance === 1 ? 0.09 : (sprinting ? 0.24 : 0.17));
       env.gain.setValueAtTime(vol, now);
       env.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
       nSrc.connect(lp); lp.connect(env); env.connect(compressor);
@@ -698,6 +751,8 @@ window.DeltaAudio3D = (function () {
     playPickup,
     playHitMarker,
     playDamageHit,
+    playBulletImpactFlesh,
+    playBulletRicochet,
     playKillConfirm,
     playWeaponSwitch,
     playCountdownBeep,

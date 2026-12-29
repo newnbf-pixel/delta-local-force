@@ -4,7 +4,7 @@ import 'dart:convert';
 class NetMsg {
   static const int defaultWsPort = 45454;
   static const int udpDiscoveryPort = 45455;
-  static const int tickRateHz = 20;
+  static const int tickRateHz = 30;
   static const double tickDt = 1.0 / tickRateHz;
 
   // Client -> Host
