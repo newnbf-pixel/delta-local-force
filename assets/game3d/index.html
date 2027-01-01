@@ -19,42 +19,42 @@
       display: none; text-align: center; pointer-events: none;
     }
     .enemy-name {
-      color: #fff; font-size: 10.5px; font-weight: 800;
+      color: #fff; font-size: 9.5px; font-weight: 800;
       text-shadow: 0 1px 3px rgba(0,0,0,0.95);
-      white-space: nowrap; margin-bottom: 2px;
+      white-space: nowrap; margin-bottom: 1px;
     }
     .enemy-hp-bg {
-      width: 44px; height: 4px; margin: 0 auto;
-      background: rgba(0,0,0,0.72); border-radius: 2px; overflow: hidden;
-      border: 1px solid rgba(255,255,255,0.22);
+      width: 36px; height: 3px; margin: 0 auto;
+      background: rgba(0,0,0,0.65); border-radius: 2px; overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.20);
     }
     .enemy-hp-fill { height: 100%; width: 100%; background: #4caf50; }
 
-    /* Razor-Sharp Precision Tactical Crosshair (with center gap for true pixel aiming!) */
+    /* Razor-Sharp Precision Tactical Crosshair (micro-pixel center gap!) */
     #crosshair {
       position: fixed; top: 50%; left: 50%;
-      width: 28px; height: 28px; transform: translate(-50%, -50%);
+      width: 22px; height: 22px; transform: translate(-50%, -50%);
       pointer-events: none;
     }
     .ch-tick {
-      position: absolute; background: rgba(255, 255, 255, 0.92);
+      position: absolute; background: rgba(255, 255, 255, 0.90);
       box-shadow: 0 0 2px rgba(0,0,0,0.95);
     }
-    .ch-top { left: 13px; top: 0; width: 2px; height: 8px; }
-    .ch-bot { left: 13px; bottom: 0; width: 2px; height: 8px; }
-    .ch-left { top: 13px; left: 0; width: 8px; height: 2px; }
-    .ch-right { top: 13px; right: 0; width: 8px; height: 2px; }
+    .ch-top { left: 10.25px; top: 0; width: 1.5px; height: 6px; }
+    .ch-bot { left: 10.25px; bottom: 0; width: 1.5px; height: 6px; }
+    .ch-left { top: 10.25px; left: 0; width: 6px; height: 1.5px; }
+    .ch-right { top: 10.25px; right: 0; width: 6px; height: 1.5px; }
     .ch-dot {
-      position: absolute; left: 13px; top: 13px; width: 2px; height: 2px;
+      position: absolute; left: 9.75px; top: 9.75px; width: 2.5px; height: 2.5px;
       border-radius: 50%; background: #69f0ae; box-shadow: 0 0 3px #000;
     }
     #crosshair.locked .ch-tick { background: #ff4444; box-shadow: 0 0 6px rgba(255,68,68,0.9); }
     #crosshair.locked .ch-dot { background: #ff4444; }
     #crosshair.head-lock .ch-tick { background: #ffd54f; box-shadow: 0 0 8px rgba(255,213,79,0.95); }
-    #crosshair.head-lock .ch-dot { background: #ffd54f; width: 4px; height: 4px; left: 12px; top: 12px; }
+    #crosshair.head-lock .ch-dot { background: #ffd54f; width: 3.5px; height: 3.5px; left: 9.25px; top: 9.25px; }
     #crosshair-zone-hint {
-      position: fixed; top: calc(50% + 22px); left: 50%; transform: translateX(-50%);
-      color: #ffd54f; font-size: 10.5px; font-weight: 900; letter-spacing: 0.4px;
+      position: fixed; top: calc(50% + 18px); left: 50%; transform: translateX(-50%);
+      color: #ffd54f; font-size: 9.5px; font-weight: 900; letter-spacing: 0.3px;
       text-shadow: 0 1px 4px #000; pointer-events: none; opacity: 0;
       transition: opacity 0.08s ease; direction: rtl; white-space: nowrap;
     }
@@ -62,7 +62,7 @@
     /* Hitmarker Crisp X (Gold on True Headshot!) */
     #hitmarker {
       position: fixed; top: 50%; left: 50%;
-      width: 32px; height: 32px; transform: translate(-50%, -50%) rotate(45deg);
+      width: 26px; height: 26px; transform: translate(-50%, -50%) rotate(45deg);
       pointer-events: none; opacity: 0; transition: opacity 0.06s;
     }
     #hitmarker::before, #hitmarker::after {
@@ -73,8 +73,8 @@
       background: #ffd54f;
       box-shadow: 0 0 12px #ffd54f;
     }
-    #hitmarker::before { top: 14.5px; left: 0; width: 32px; height: 3px; }
-    #hitmarker::after { left: 14.5px; top: 0; height: 32px; width: 3px; }
+    #hitmarker::before { top: 11.75px; left: 0; width: 26px; height: 2.5px; }
+    #hitmarker::after { left: 11.75px; top: 0; height: 26px; width: 2.5px; }
 
     /* Pro Military First-Focal-Plane Ballistic Mil-Dot Sniper Optic (4x / 8x / 14x / 20x) */
     #scope-overlay {
@@ -100,120 +100,120 @@
       transform: translate(-50%, -50%); background: rgba(12,16,14,0.9);
     }
     #scope-dot {
-      position: absolute; top: 50%; left: 50%; width: 3.5px; height: 3.5px; border-radius: 50%;
+      position: absolute; top: 50%; left: 50%; width: 3px; height: 3px; border-radius: 50%;
       transform: translate(-50%, -50%); background: #ff2e2e; box-shadow: 0 0 6px #ff2e2e;
     }
     #scope-badge {
       position: absolute; top: 55%; left: 56%;
-      color: #69f0ae; font-family: monospace; font-size: 11.5px; font-weight: 800;
+      color: #69f0ae; font-family: monospace; font-size: 10.5px; font-weight: 800;
       text-shadow: 0 0 4px #000;
     }
     #scope-range {
-      position: absolute; top: 59%; left: 56%;
-      color: #ffd54f; font-family: monospace; font-size: 11px; font-weight: 800;
+      position: absolute; top: 58.5%; left: 56%;
+      color: #ffd54f; font-family: monospace; font-size: 10px; font-weight: 800;
       text-shadow: 0 0 4px #000;
     }
     #scope-drop {
-      position: absolute; top: 63%; left: 56%;
-      color: #90caf9; font-family: monospace; font-size: 10px; font-weight: 700;
+      position: absolute; top: 62%; left: 56%;
+      color: #90caf9; font-family: monospace; font-size: 9.5px; font-weight: 700;
       text-shadow: 0 0 4px #000;
     }
 
     /* 2x Holographic Red-Dot Tactical Sight (Assault / SMG) */
     #reddot-overlay {
       display: none; position: fixed; inset: 0; pointer-events: none;
-      background: radial-gradient(circle at center, transparent 0%, transparent 48%, rgba(0,0,0,0.30) 100%);
+      background: radial-gradient(circle at center, transparent 0%, transparent 50%, rgba(0,0,0,0.24) 100%);
     }
     #reddot-ring {
-      position: absolute; top: 50%; left: 50%; width: 108px; height: 108px;
+      position: absolute; top: 50%; left: 50%; width: 96px; height: 96px;
       border-radius: 50%; transform: translate(-50%, -50%);
-      border: 2px solid rgba(35,44,40,0.82);
-      box-shadow: 0 0 0 1px rgba(105,240,174,0.3);
+      border: 1.8px solid rgba(35,44,40,0.78);
+      box-shadow: 0 0 0 1px rgba(105,240,174,0.28);
     }
     #reddot-center {
-      position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; border-radius: 50%;
-      transform: translate(-50%, -50%); background: #ff3b3b; box-shadow: 0 0 8px #ff3b3b;
+      position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; border-radius: 50%;
+      transform: translate(-50%, -50%); background: #ff3b3b; box-shadow: 0 0 7px #ff3b3b;
     }
 
     /* Damage Red Vignette (intense crimson pulse when struck!) */
     #damage-vignette {
       position: fixed; inset: 0; pointer-events: none; opacity: 0;
-      background: radial-gradient(circle at center, transparent 42%, rgba(215,18,18,0.88) 100%);
+      background: radial-gradient(circle at center, transparent 44%, rgba(215,18,18,0.85) 100%);
     }
 
-    /* Top Center Tactical Compass + Waypoint + Live Telemetry (FPS & Distance from HQ!) */
+    /* Slim Top Center Tactical Compass + Waypoint + Live Telemetry */
     #compass-box {
-      position: fixed; top: 50px; left: 50%; transform: translateX(-50%);
-      display: flex; align-items: center; gap: 8px;
-      padding: 3px 12px; border-radius: 12px;
-      background: rgba(10, 15, 12, 0.72);
-      border: 1px solid rgba(217, 164, 65, 0.45);
+      position: fixed; top: 6px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 6px;
+      padding: 2px 8px; border-radius: 9px;
+      background: rgba(10, 15, 12, 0.50);
+      border: 1px solid rgba(217, 164, 65, 0.35);
       pointer-events: none;
     }
     #compass-text {
-      color: #f0f4ee; font-family: monospace; font-size: 11px; font-weight: 800; letter-spacing: 1px;
+      color: #f0f4ee; font-family: monospace; font-size: 9.5px; font-weight: 800; letter-spacing: 0.7px;
     }
     #waypoint-dist {
-      display: none; color: #ffd54f; font-family: monospace; font-size: 11px; font-weight: 900;
+      display: none; color: #ffd54f; font-family: monospace; font-size: 9.5px; font-weight: 900;
     }
     #telemetry-hud {
-      color: #80cbc4; font-family: monospace; font-size: 10.5px; font-weight: 700;
-      border-left: 1px solid rgba(255,255,255,0.2); padding-left: 8px;
+      color: #80cbc4; font-family: monospace; font-size: 9px; font-weight: 700;
+      border-left: 1px solid rgba(255,255,255,0.18); padding-left: 6px;
     }
 
-    /* Military Walkie-Talkie Radio Comms Strip */
+    /* Compact Walkie-Talkie Radio Comms Strip */
     #radio-hud {
-      position: fixed; top: 80px; left: 50%; transform: translateX(-50%);
-      display: flex; align-items: center; gap: 8px;
-      padding: 4px 14px; border-radius: 14px;
-      background: rgba(12, 24, 16, 0.84);
-      border: 1px solid rgba(105, 240, 174, 0.6);
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      position: fixed; top: 28px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 6px;
+      padding: 2px 10px; border-radius: 10px;
+      background: rgba(12, 24, 16, 0.68);
+      border: 1px solid rgba(105, 240, 174, 0.45);
       pointer-events: none;
       opacity: 0; transition: opacity 0.22s ease;
-      direction: rtl; max-width: 72vw;
+      direction: rtl; max-width: 60vw;
     }
     #radio-hud.active { opacity: 1; }
     #radio-led {
-      width: 7px; height: 7px; border-radius: 50%;
-      background: #69f0ae; box-shadow: 0 0 7px #69f0ae; flex-shrink: 0;
+      width: 5.5px; height: 5.5px; border-radius: 50%;
+      background: #69f0ae; box-shadow: 0 0 5px #69f0ae; flex-shrink: 0;
     }
     #radio-text {
-      color: #d9ffe8; font-size: 11px; font-weight: 700;
+      color: #d9ffe8; font-size: 9.5px; font-weight: 700;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
 
-    /* Corner Tactical Radar (Zoomed Local Sector around Player!) */
+    /* Compact Corner Tactical Radar (Top-Left, clear of center view & right-side controls!) */
     #radar {
-      position: fixed; top: 60px; right: 12px;
-      width: 116px; height: 116px;
+      position: fixed; top: 42px; left: 8px;
+      width: 78px; height: 78px;
       border-radius: 50%;
-      border: 1.5px solid rgba(105, 240, 174, 0.65);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.55);
+      border: 1.2px solid rgba(105, 240, 174, 0.52);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+      opacity: 0.88;
       pointer-events: none;
     }
 
     /* Unmistakable Directional Bullet Hit-Arc Indicator (shows exact enemy fire direction!) */
     #hit-dir-indicator {
       position: fixed; top: 50%; left: 50%;
-      width: 196px; height: 196px;
-      margin-left: -98px; margin-top: -98px;
+      width: 176px; height: 176px;
+      margin-left: -88px; margin-top: -88px;
       border-radius: 50%;
-      border: 11px solid transparent;
-      border-top-color: rgba(255, 36, 36, 0.96);
-      filter: drop-shadow(0 0 12px rgba(255, 25, 25, 0.95));
+      border: 9px solid transparent;
+      border-top-color: rgba(255, 36, 36, 0.94);
+      filter: drop-shadow(0 0 10px rgba(255, 25, 25, 0.92));
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.08s ease-out;
     }
     #hit-dir-indicator::before {
       content: '';
-      position: absolute; top: -18px; left: 50%;
-      margin-left: -10px;
+      position: absolute; top: -15px; left: 50%;
+      margin-left: -8px;
       width: 0; height: 0;
-      border-left: 10px solid transparent;
-      border-right: 10px solid transparent;
-      border-bottom: 14px solid #ff2424;
+      border-left: 8px solid transparent;
+      border-right: 8px solid transparent;
+      border-bottom: 12px solid #ff2424;
     }
 
     /* Floating Anatomical Hit-Zone & Damage Popups */
@@ -222,28 +222,28 @@
     }
     .dmg-pop {
       position: absolute; left: 0; top: 0;
-      font-weight: 900; font-size: 13.5px; line-height: 1.1;
-      text-shadow: 0 1px 4px rgba(0,0,0,0.95), 0 0 6px rgba(0,0,0,0.75);
+      font-weight: 900; font-size: 12px; line-height: 1.1;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.95), 0 0 5px rgba(0,0,0,0.72);
       white-space: nowrap; direction: rtl;
       transform: translate(-50%, -50%);
       will-change: transform, opacity;
     }
     .dmg-pop.zone-head {
-      color: #ffd54f; font-size: 17px;
-      text-shadow: 0 0 10px rgba(255, 196, 0, 0.95), 0 2px 4px #000;
+      color: #ffd54f; font-size: 15px;
+      text-shadow: 0 0 8px rgba(255, 196, 0, 0.92), 0 2px 4px #000;
     }
-    .dmg-pop.zone-chest { color: #ff7043; font-size: 14.5px; }
-    .dmg-pop.zone-stomach { color: #ffca28; font-size: 13.5px; }
-    .dmg-pop.zone-arm, .dmg-pop.zone-leg { color: #80deea; font-size: 12.5px; }
+    .dmg-pop.zone-chest { color: #ff7043; font-size: 13px; }
+    .dmg-pop.zone-stomach { color: #ffca28; font-size: 12px; }
+    .dmg-pop.zone-arm, .dmg-pop.zone-leg { color: #80deea; font-size: 11px; }
 
-    /* Kill Confirmation Banner (shows Kill Zone & Score Bonus!) */
+    /* Compact Kill Confirmation Banner */
     #kill-banner {
-      position: fixed; top: 112px; left: 50%; transform: translateX(-50%) scale(0.92);
-      padding: 6px 18px; border-radius: 16px;
-      background: linear-gradient(135deg, rgba(35, 12, 12, 0.90), rgba(15, 18, 16, 0.90));
-      border: 1.5px solid rgba(255, 82, 82, 0.85);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
-      color: #fff; font-size: 13px; font-weight: 900; direction: rtl;
+      position: fixed; top: 50px; left: 50%; transform: translateX(-50%) scale(0.92);
+      padding: 4px 12px; border-radius: 12px;
+      background: linear-gradient(135deg, rgba(35, 12, 12, 0.84), rgba(15, 18, 16, 0.84));
+      border: 1.2px solid rgba(255, 82, 82, 0.78);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.52);
+      color: #fff; font-size: 11px; font-weight: 900; direction: rtl;
       pointer-events: none; opacity: 0;
       transition: opacity 0.16s ease, transform 0.16s ease;
       white-space: nowrap;
@@ -252,7 +252,7 @@
     #kill-banner.headshot {
       border-color: #ffd54f;
       color: #ffd54f;
-      box-shadow: 0 0 18px rgba(255, 213, 79, 0.45);
+      box-shadow: 0 0 14px rgba(255, 213, 79, 0.42);
     }
   </style>
 </head>
@@ -307,7 +307,7 @@
     <span id="radio-led"></span>
     <span id="radio-text"></span>
   </div>
-  <canvas id="radar" width="116" height="116"></canvas>
+  <canvas id="radar" width="78" height="78"></canvas>
 
   <script src="three.min.js"></script>
   <script src="GLTFLoader.js"></script>

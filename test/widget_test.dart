@@ -504,10 +504,113 @@ void main() {
       await server.stop();
     });
 
-    test('PlayerInput preserves steep downward aimPitch for multiplayer upper-floor window sniping', () {
-      const input = PlayerInput(aimAngle: 1.2, aimPitch: -0.95, firing: true, weapon: WeaponType.sniper);
+    test('PlayerInput preserves steep downward aimPitch, scoped ADS flag, and 4-decimal aim precision', () {
+      const input = PlayerInput(
+        aimAngle: 1.2346,
+        aimPitch: -0.9512,
+        firing: true,
+        scoped: true,
+        weapon: WeaponType.sniper,
+      );
       final decoded = PlayerInput.fromJson(input.toJson());
-      expect(decoded.aimPitch, closeTo(-0.95, 0.001));
+      expect(decoded.aimAngle, closeTo(1.2346, 0.00015));
+      expect(decoded.aimPitch, closeTo(-0.9512, 0.00015));
+      expect(decoded.scoped, isTrue);
+    });
+  });
+
+  group('v4.5 New Environments, ADS Precision & Fire Control Modes', () {
+    test('snow_fortress and urban_forest provide 20km open worlds, enterable rooms, stairs, signboards & biome cover', () {
+      expect(GameMap.allMaps.map((m) => m.id), containsAll(['desert_outpost', 'snow_fortress', 'urban_forest', 'old_depot']));
+
+      for (final map in [GameMap.snowFortress, GameMap.urbanForest]) {
+        expect(map.width, 20000);
+        expect(map.height, 20000);
+        // Enterable HQ center is concealed indoors!
+        expect(map.isInsideBuilding(10000, 10000), isTrue, reason: '${map.id} HQ interior must conceal player');
+        // Contains signboard 'ميدان نواف فراج العنزي'
+        expect(
+          map.obstacles.any((o) => o.type == ObstacleType.signboard && (o.label ?? '').contains('ميدان نواف فراج العنزي')),
+          isTrue,
+          reason: '${map.id} must display ميدان نواف فراج العنزي signboard',
+        );
+        // Contains climbable ramps, multi-story platforms, cover/barricades, and biome trees
+        expect(map.obstacles.where((o) => o.type == ObstacleType.ramp).length, greaterThanOrEqualTo(4));
+        expect(map.obstacles.where((o) => o.type == ObstacleType.platform).length, greaterThanOrEqualTo(3));
+        expect(map.obstacles.where((o) => o.type == ObstacleType.tree).length, greaterThanOrEqualTo(20));
+        expect(map.spawns.length, greaterThanOrEqualTo(8));
+      }
+
+      // Snow Fortress specifically has snow_pine trees; Urban Forest has oak trees
+      expect(
+        GameMap.snowFortress.obstacles.any((o) => o.type == ObstacleType.tree && o.label == 'snow_pine'),
+        isTrue,
+      );
+      expect(
+        GameMap.urbanForest.obstacles.any((o) => o.type == ObstacleType.tree && o.label == 'oak'),
+        isTrue,
+      );
+    });
+
+    test('scoped sniper achieves zero-spread pinpoint headshot at 1000u long range', () {
+      const rangeMap = GameMap(
+        id: 'test_range',
+        width: 2400,
+        height: 800,
+        groundColorHex: 0xFF333333,
+        gridColorHex: 0xFF444444,
+        obstacles: [],
+        spawns: [
+          SpawnPoint(200, 400, 0),
+          SpawnPoint(1200, 400, math.pi),
+        ],
+        pickupSpawns: [],
+      );
+      final sim = GameSimulationEngine(map: rangeMap, mode: MatchMode.endless);
+      sim.setTrueBallistics(true);
+      sim.startMatch(const [
+        LobbyPlayer(id: 'p1', name: 'Sniper', isHost: true, ready: true, connected: true, colorIndex: 0),
+        LobbyPlayer(id: 'p2', name: 'Target', isHost: false, ready: true, connected: true, colorIndex: 1),
+      ]);
+      for (var i = 0; i < 65; i++) {
+        sim.step(0.05);
+      }
+
+      // At 1000u with trueBallistics, drop = 0.0000055 * (1000 - 700)^2 = 0.495u -> aim slightly above head z=34.8
+      final compensatedPitch = math.atan2((34.8 + 0.495) - 32.5, 1000.0);
+      sim.applyInput(
+        'p1',
+        PlayerInput(
+          aimAngle: 0.0,
+          aimPitch: compensatedPitch,
+          firing: true,
+          scoped: true,
+          weapon: WeaponType.sniper,
+        ),
+      );
+      final snap = sim.step(0.05);
+      final killEv = snap.events.firstWhere((e) => e.type == 'kill');
+      expect(killEv.hitZone, 'head');
+    });
+
+    test('SettingsService persists FireControlMode (button, screenTap, both) and resets to button', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s1 = SettingsService();
+      await s1.load();
+      expect(s1.fireControlMode, FireControlMode.button);
+
+      await s1.setFireControlMode(FireControlMode.screenTap);
+      final s2 = SettingsService();
+      await s2.load();
+      expect(s2.fireControlMode, FireControlMode.screenTap);
+
+      await s2.setFireControlMode(FireControlMode.both);
+      final s3 = SettingsService();
+      await s3.load();
+      expect(s3.fireControlMode, FireControlMode.both);
+
+      await s3.resetDefaults();
+      expect(s3.fireControlMode, FireControlMode.button);
     });
   });
 

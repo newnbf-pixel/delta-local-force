@@ -7,6 +7,9 @@ enum GraphicsQuality { low, medium, high, ultra }
 /// Camera perspective modes: First-Person (FPP) or Over-The-Shoulder Third-Person (TPP).
 enum CameraViewMode { fpp, tpp }
 
+/// Fire control modes: dedicated Fire button, tapping/holding anywhere on screen, or both.
+enum FireControlMode { button, screenTap, both }
+
 class OutfitPreset {
   final String id;
   final String nameAr;
@@ -139,6 +142,7 @@ class SettingsService extends ChangeNotifier {
   static const _keyTppDistance = 'dlf_tpp_distance';
   static const _keyOutfit = 'dlf_outfit_id';
   static const _keyHeadwear = 'dlf_headwear_id';
+  static const _keyFireControlMode = 'dlf_fire_control_mode';
 
   String _playerName = '';
   String _languageCode = 'ar';
@@ -156,6 +160,7 @@ class SettingsService extends ChangeNotifier {
   double _tppDistance = 88.0; // Adjustable 55 (close shoulder) .. 135 (wide behind player)
   String _outfitId = 'desert_multicam';
   String _headwearId = 'red_shemagh';
+  FireControlMode _fireControlMode = FireControlMode.button;
 
   String get playerName => _playerName;
   String get languageCode => _languageCode;
@@ -175,6 +180,7 @@ class SettingsService extends ChangeNotifier {
   double get tppDistance => _tppDistance;
   String get outfitId => _outfitId;
   String get headwearId => _headwearId;
+  FireControlMode get fireControlMode => _fireControlMode;
 
   Map<String, dynamic> to3dConfigJson() => {
         'quality': _graphicsQuality.name,
@@ -216,6 +222,14 @@ class SettingsService extends ChangeNotifier {
     final savedHeadwear = prefs.getString(_keyHeadwear);
     if (savedHeadwear != null && kHeadwearPresets.any((h) => h.id == savedHeadwear)) {
       _headwearId = savedHeadwear;
+    }
+    final savedFireMode = prefs.getString(_keyFireControlMode);
+    if (savedFireMode == FireControlMode.screenTap.name) {
+      _fireControlMode = FireControlMode.screenTap;
+    } else if (savedFireMode == FireControlMode.both.name) {
+      _fireControlMode = FireControlMode.both;
+    } else {
+      _fireControlMode = FireControlMode.button;
     }
     notifyListeners();
   }
@@ -343,6 +357,14 @@ class SettingsService extends ChangeNotifier {
     await prefs.setString(_keyHeadwear, id);
   }
 
+  Future<void> setFireControlMode(FireControlMode mode) async {
+    if (_fireControlMode == mode) return;
+    _fireControlMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyFireControlMode, mode.name);
+  }
+
   Future<void> resetDefaults() async {
     _aimSensitivity = 0.85;
     _scopeSensitivity = 0.65;
@@ -357,6 +379,7 @@ class SettingsService extends ChangeNotifier {
     _tppDistance = 88.0;
     _outfitId = 'desert_multicam';
     _headwearId = 'red_shemagh';
+    _fireControlMode = FireControlMode.button;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_keyAimSens, _aimSensitivity);
@@ -372,6 +395,7 @@ class SettingsService extends ChangeNotifier {
     await prefs.setDouble(_keyTppDistance, _tppDistance);
     await prefs.setString(_keyOutfit, _outfitId);
     await prefs.setString(_keyHeadwear, _headwearId);
+    await prefs.setString(_keyFireControlMode, _fireControlMode.name);
   }
 
   Future<void> toggleLanguage() async {

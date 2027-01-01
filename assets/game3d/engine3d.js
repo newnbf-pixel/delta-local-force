@@ -152,6 +152,23 @@
     const h = mapData.height;
     const cx = w * 0.5;
     const cy = h * 0.5;
+    if (mapData.id === 'snow_fortress') {
+      const dx = (x - cx) / 1450.0;
+      const dy = (y - cy) / 1450.0;
+      const r2 = dx * dx + dy * dy;
+      const blend = Math.max(0.0, Math.min(1.0, Math.max(0.0, r2 - 0.85) * 0.42));
+      return (Math.sin(x * 0.0011) * Math.cos(y * 0.00095) * 62.0 +
+        Math.cos((x - y) * 0.00072) * 34.0 +
+        Math.sin(x * 0.0022 + y * 0.0018) * 14.0) * blend;
+    }
+    if (mapData.id === 'urban_forest') {
+      const dx = (x - cx) / 1650.0;
+      const dy = (y - cy) / 1650.0;
+      const r2 = dx * dx + dy * dy;
+      const blend = Math.max(0.0, Math.min(1.0, Math.max(0.0, r2 - 0.90) * 0.36));
+      return (Math.sin(x * 0.00088) * Math.sin(y * 0.00092) * 38.0 +
+        Math.cos((x + y) * 0.00060) * 22.0) * blend;
+    }
     if (mapData.id === 'old_depot') {
       const dx = (x - cx) / 1600.0;
       const dy = (y - cy) / 1600.0;
@@ -430,19 +447,32 @@
     }, 2, 2);
   }
 
-  // High-Resolution Photorealistic 512x512 PBR Diffuse + Bump Maps (Smooth Mipmapped, Zero Moire!)
-  function buildTextures(isDepot) {
+  // High-Resolution Photorealistic 512x512 PBR Diffuse + Bump Maps for All 4 Environments!
+  function buildTextures(mapId) {
     ensureTacticalFabricTextures();
+    const isDepot = mapId === 'old_depot';
+    const isSnow = mapId === 'snow_fortress';
+    const isUrban = mapId === 'urban_forest';
 
     const groundTex = makeCanvasTexture(512, (g, s) => {
-      g.fillStyle = isDepot ? '#4d5350' : '#c6a575';
+      g.fillStyle = isSnow ? '#dbe7f2' : (isUrban ? '#4b6b3e' : (isDepot ? '#4d5350' : '#c6a575'));
       g.fillRect(0, 0, s, s);
-      // Soft natural wind-swept Arabian sand ripples (smooth gradients, zero harsh polka dots!)
+      // Soft natural surface variation (snowdrifts / grass blades / sand ripples)
       for (let y = 0; y < s; y += 10) {
         const grad = g.createLinearGradient(0, y, 0, y + 10);
-        grad.addColorStop(0, isDepot ? 'rgba(28,32,30,0.06)' : 'rgba(130,94,48,0.09)');
-        grad.addColorStop(0.5, isDepot ? 'rgba(170,180,175,0.05)' : 'rgba(242,220,178,0.10)');
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        if (isSnow) {
+          grad.addColorStop(0, 'rgba(155,182,210,0.11)');
+          grad.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+        } else if (isUrban) {
+          grad.addColorStop(0, 'rgba(32,54,26,0.11)');
+          grad.addColorStop(0.5, 'rgba(116,154,78,0.09)');
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+        } else {
+          grad.addColorStop(0, isDepot ? 'rgba(28,32,30,0.06)' : 'rgba(130,94,48,0.09)');
+          grad.addColorStop(0.5, isDepot ? 'rgba(170,180,175,0.05)' : 'rgba(242,220,178,0.10)');
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+        }
         g.fillStyle = grad;
         g.beginPath();
         g.moveTo(0, y);
@@ -452,14 +482,19 @@
         g.lineTo(s, y + 10); g.lineTo(0, y + 10); g.closePath();
         g.fill();
       }
-      // Subtle mineral sand grain
       for (let i = 0; i < 4200; i++) {
         const x = hash2(i, 1) * s;
         const y = hash2(i, 2) * s;
         const r = 0.8 + hash2(i, 3) * 1.6;
-        g.fillStyle = hash2(i, 4) > 0.5
-          ? (isDepot ? 'rgba(205,212,208,0.07)' : 'rgba(244,225,186,0.09)')
-          : (isDepot ? 'rgba(24,28,26,0.10)' : 'rgba(122,88,46,0.08)');
+        if (isSnow) {
+          g.fillStyle = hash2(i, 4) > 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(145,172,202,0.12)';
+        } else if (isUrban) {
+          g.fillStyle = hash2(i, 4) > 0.5 ? 'rgba(128,166,86,0.13)' : 'rgba(38,54,28,0.14)';
+        } else {
+          g.fillStyle = hash2(i, 4) > 0.5
+            ? (isDepot ? 'rgba(205,212,208,0.07)' : 'rgba(244,225,186,0.09)')
+            : (isDepot ? 'rgba(24,28,26,0.10)' : 'rgba(122,88,46,0.08)');
+        }
         g.fillRect(x, y, r, r);
       }
     }, 140, 140);
@@ -482,60 +517,81 @@
       }
     }, 140, 140);
 
-    // Authentic Weathered Sandstone & Tactical Plaster Masonry
+    // Environment-tailored Masonry: Frosted Arctic Concrete / Urban Brick & Stucco / Industrial Concrete / Sandstone
     const wallTex = makeCanvasTexture(512, (g, s) => {
-      g.fillStyle = isDepot ? '#565d61' : '#b79e78';
+      g.fillStyle = isSnow ? '#738291' : (isUrban ? '#8a6b58' : (isDepot ? '#565d61' : '#b79e78'));
       g.fillRect(0, 0, s, s);
-      const rowH = 32;
+      const rowH = isUrban ? 24 : 32;
+      const colW = isUrban ? 64 : 88;
       for (let row = 0; row < s / rowH; row++) {
         const y = row * rowH;
-        const off = (row % 2) * 44;
-        for (let x = -44; x < s + 44; x += 88) {
+        const off = (row % 2) * (colW * 0.5);
+        for (let x = -colW; x < s + colW; x += colW) {
           const n = hash2(x, row) * 18 - 9;
-          g.fillStyle = isDepot
-            ? `rgb(${84 + n},${91 + n},${95 + n})`
-            : `rgb(${180 + n},${156 + n * 0.85},${118 + n * 0.7})`;
-          g.fillRect(x + off + 2, y + 2, 84, rowH - 3);
+          if (isSnow) {
+            g.fillStyle = `rgb(${112 + n},${126 + n},${140 + n})`;
+          } else if (isUrban) {
+            g.fillStyle = `rgb(${138 + n},${104 + n * 0.8},${86 + n * 0.7})`;
+          } else if (isDepot) {
+            g.fillStyle = `rgb(${84 + n},${91 + n},${95 + n})`;
+          } else {
+            g.fillStyle = `rgb(${180 + n},${156 + n * 0.85},${118 + n * 0.7})`;
+          }
+          g.fillRect(x + off + 2, y + 2, colW - 4, rowH - 3);
         }
-        g.fillStyle = 'rgba(35, 28, 20, 0.28)';
+        g.fillStyle = isSnow ? 'rgba(215, 232, 248, 0.24)' : 'rgba(35, 28, 20, 0.28)';
         g.fillRect(0, y, s, 2.5);
       }
-      // Subtle plaster weathering & desert dust wash
       for (let i = 0; i < 2800; i++) {
-        g.fillStyle = hash2(i, 15) > 0.5 ? 'rgba(255,245,222,0.06)' : 'rgba(42,32,20,0.08)';
+        g.fillStyle = hash2(i, 15) > 0.5
+          ? (isSnow ? 'rgba(235,245,255,0.12)' : 'rgba(255,245,222,0.06)')
+          : 'rgba(35,30,24,0.08)';
         g.fillRect(hash2(i, 16) * s, hash2(i, 17) * s, 4, 2.5);
       }
-      const dirt = g.createLinearGradient(0, s * 0.72, 0, s);
-      dirt.addColorStop(0, 'rgba(60,44,24,0)');
-      dirt.addColorStop(1, 'rgba(60,44,24,0.28)');
-      g.fillStyle = dirt;
-      g.fillRect(0, s * 0.72, s, s * 0.28);
+      // Frost crust on top of snow bunker walls or base dirt wash
+      const wash = g.createLinearGradient(0, isSnow ? 0 : s * 0.72, 0, isSnow ? s * 0.28 : s);
+      if (isSnow) {
+        wash.addColorStop(0, 'rgba(236,246,255,0.45)');
+        wash.addColorStop(1, 'rgba(236,246,255,0)');
+        g.fillStyle = wash;
+        g.fillRect(0, 0, s, s * 0.28);
+      } else {
+        wash.addColorStop(0, 'rgba(42,36,26,0)');
+        wash.addColorStop(1, 'rgba(42,36,26,0.28)');
+        g.fillStyle = wash;
+        g.fillRect(0, s * 0.72, s, s * 0.28);
+      }
     }, 2, 1);
 
     const wallBump = makeCanvasTexture(512, (g, s) => {
       g.fillStyle = '#8c8c8c';
       g.fillRect(0, 0, s, s);
-      const rowH = 32;
+      const rowH = isUrban ? 24 : 32;
+      const colW = isUrban ? 64 : 88;
       for (let row = 0; row < s / rowH; row++) {
         const y = row * rowH;
-        const off = (row % 2) * 44;
+        const off = (row % 2) * (colW * 0.5);
         g.fillStyle = '#383838';
         g.fillRect(0, y, s, 3);
-        for (let x = -44; x < s + 44; x += 88) {
+        for (let x = -colW; x < s + colW; x += colW) {
           g.fillRect(x + off, y, 3, rowH);
         }
       }
     }, 2, 1);
 
     const crateTex = makeCanvasTexture(512, (g, s) => {
-      if (isDepot) {
-        g.fillStyle = '#344c59';
+      if (isDepot || isSnow || isUrban) {
+        g.fillStyle = isSnow ? '#2d465c' : (isUrban ? '#3d543c' : '#344c59');
         g.fillRect(0, 0, s, s);
         for (let x = 0; x < s; x += 32) {
-          g.fillStyle = x % 64 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.18)';
+          g.fillStyle = x % 64 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.18)';
           g.fillRect(x, 0, 16, s);
         }
-        g.strokeStyle = '#1d2d36'; g.lineWidth = 18; g.strokeRect(9, 9, s - 18, s - 18);
+        g.strokeStyle = isSnow ? '#1a2d3d' : (isUrban ? '#243323' : '#1d2d36');
+        g.lineWidth = 18; g.strokeRect(9, 9, s - 18, s - 18);
+        g.fillStyle = 'rgba(235, 224, 178, 0.62)';
+        g.font = '900 30px monospace'; g.textAlign = 'center';
+        g.fillText('DELTA-NAWAF', s / 2, s / 2 + 10);
       } else {
         g.fillStyle = '#73532d';
         g.fillRect(0, 0, s, s);
@@ -554,10 +610,10 @@
     }, 1, 1);
 
     const platformTex = makeCanvasTexture(512, (g, s) => {
-      g.fillStyle = '#656963';
+      g.fillStyle = isSnow ? '#8b99a8' : (isUrban ? '#5f6361' : '#656963');
       g.fillRect(0, 0, s, s);
       for (let i = 0; i < 3000; i++) {
-        g.fillStyle = hash2(i, 11) > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(18,20,18,0.10)';
+        g.fillStyle = hash2(i, 11) > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(18,20,18,0.10)';
         g.fillRect(hash2(i, 12) * s, hash2(i, 13) * s, 3, 3);
       }
       g.strokeStyle = 'rgba(25,28,26,0.32)';
@@ -569,19 +625,21 @@
     }, 3, 3);
 
     const trenchTex = makeCanvasTexture(256, (g, s) => {
-      g.fillStyle = '#55412e';
+      g.fillStyle = isSnow ? '#5c6c7d' : (isUrban ? '#444845' : '#55412e');
       g.fillRect(0, 0, s, s);
       for (let y = 0; y < s; y += 28) {
-        g.fillStyle = y % 56 === 0 ? 'rgba(0,0,0,0.20)' : 'rgba(255,255,255,0.05)';
+        g.fillStyle = y % 56 === 0 ? 'rgba(0,0,0,0.20)' : 'rgba(255,255,255,0.06)';
         g.fillRect(0, y, s, 24);
       }
     }, 4, 2);
 
     const rockTex = makeCanvasTexture(256, (g, s) => {
-      g.fillStyle = isDepot ? '#5c615e' : '#967d5e';
+      g.fillStyle = isSnow ? '#6c7c8c' : (isUrban ? '#565c55' : (isDepot ? '#5c615e' : '#967d5e'));
       g.fillRect(0, 0, s, s);
       for (let i = 0; i < 1600; i++) {
-        g.fillStyle = hash2(i, 7) > 0.5 ? 'rgba(34,26,18,0.26)' : 'rgba(232,212,184,0.20)';
+        g.fillStyle = hash2(i, 7) > 0.5
+          ? 'rgba(34,26,18,0.26)'
+          : (isSnow ? 'rgba(235,245,255,0.35)' : 'rgba(232,212,184,0.20)');
         g.fillRect(hash2(i, 5) * s, hash2(i, 6) * s, 5, 3);
       }
     }, 2, 2);
@@ -862,6 +920,8 @@
   function buildWorld(map) {
     mapData = map;
     const isDepot = map.id === 'old_depot';
+    const isSnow = map.id === 'snow_fortress';
+    const isUrban = map.id === 'urban_forest';
 
     for (let i = scene.children.length - 1; i >= 0; i--) {
       if (scene.children[i] !== camera) scene.remove(scene.children[i]);
@@ -877,20 +937,20 @@
     lastShadowSnapZ = -999999;
     if (labelsLayer) labelsLayer.innerHTML = '';
 
-    // Natural Photorealistic Desert Atmospheric Haze (crystal clarity across 10,000+ units!)
-    const fogColor = isDepot ? 0x7b8991 : 0xdec7a4;
+    // Environment-tailored Atmospheric Haze (Snow Alpine / Urban Woodland / Industrial / Desert)
+    const fogColor = isSnow ? 0xd2e4f4 : (isUrban ? 0xc2d8c4 : (isDepot ? 0x7b8991 : 0xdec7a4));
     scene.background = new THREE.Color(fogColor);
-    scene.fog = new THREE.FogExp2(fogColor, isDepot ? 0.00008 : 0.000055);
+    scene.fog = new THREE.FogExp2(fogColor, isSnow ? 0.000095 : (isUrban ? 0.000072 : (isDepot ? 0.00008 : 0.000055)));
 
-    // Realistic Infinite Atmospheric Desert Sky Dome (camera-locked local-space shader -> 100% seamless 360° horizon!)
+    // Realistic Infinite Atmospheric Sky Dome (camera-locked local-space shader -> 100% seamless 360° horizon!)
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
-        topColor: { value: new THREE.Color(isDepot ? 0x34495c : 0x2b5e96) },
-        midColor: { value: new THREE.Color(isDepot ? 0x72838f : 0x99b8cf) },
-        bottomColor: { value: new THREE.Color(isDepot ? 0x8e99a0 : 0xe5cca6) }
+        topColor: { value: new THREE.Color(isSnow ? 0x1e4370 : (isUrban ? 0x266396 : (isDepot ? 0x34495c : 0x2b5e96))) },
+        midColor: { value: new THREE.Color(isSnow ? 0x8bb6da : (isUrban ? 0x8fc4d8 : (isDepot ? 0x72838f : 0x99b8cf))) },
+        bottomColor: { value: new THREE.Color(isSnow ? 0xddebf7 : (isUrban ? 0xd2e3c8 : (isDepot ? 0x8e99a0 : 0xe5cca6))) }
       },
       vertexShader: `varying vec3 vLP; void main(){ vLP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `uniform vec3 topColor,midColor,bottomColor; varying vec3 vLP; void main(){ float h = vLP.y; vec3 c = mix(bottomColor, midColor, smoothstep(-0.02, 0.22, h)); c = mix(c, topColor, smoothstep(0.18, 0.72, h)); gl_FragColor = vec4(c, 1.0); }`
@@ -900,10 +960,17 @@
     skyDome.position.set(map.width * 0.5, 0, map.height * 0.5);
     scene.add(skyDome);
 
-    scene.add(new THREE.HemisphereLight(isDepot ? 0xbfd0dc : 0xfff3db, isDepot ? 0x3b403d : 0x8a6d48, isDepot ? 0.85 : 0.92));
+    scene.add(new THREE.HemisphereLight(
+      isSnow ? 0xe8f4ff : (isUrban ? 0xf4ffe8 : (isDepot ? 0xbfd0dc : 0xfff3db)),
+      isSnow ? 0x6f859e : (isUrban ? 0x35502d : (isDepot ? 0x3b403d : 0x8a6d48)),
+      isSnow ? 0.98 : (isUrban ? 0.92 : (isDepot ? 0.85 : 0.92))
+    ));
 
     // Texel-Snapped Dynamic Sun Shadow Frustum (follows player across the entire 20,000x20,000 world!)
-    sunLight = new THREE.DirectionalLight(isDepot ? 0xdfe7ee : 0xfff0cc, isDepot ? 1.15 : 1.48);
+    sunLight = new THREE.DirectionalLight(
+      isSnow ? 0xf0f7ff : (isUrban ? 0xfff7dc : (isDepot ? 0xdfe7ee : 0xfff0cc)),
+      isSnow ? 1.28 : (isUrban ? 1.38 : (isDepot ? 1.15 : 1.48))
+    );
     sunLight.position.set(map.width * 0.5 + 1400, 1450, map.height * 0.5 - 1100);
     sunLight.target.position.set(map.width * 0.5, 0, map.height * 0.5);
     sunLight.castShadow = !!settings.shadows && settings.quality !== 'low';
@@ -923,25 +990,25 @@
     if (!isDepot) {
       const sunDisc = new THREE.Mesh(
         new THREE.SphereGeometry(320, 16, 16),
-        new THREE.MeshBasicMaterial({ color: 0xfff8e2, fog: false })
+        new THREE.MeshBasicMaterial({ color: isSnow ? 0xf5fbff : 0xfff8e2, fog: false })
       );
       sunDisc.position.set(map.width * 0.5 + 10500, 6200, map.height * 0.5 - 8800);
       scene.add(sunDisc);
     }
 
-    const tex = buildTextures(isDepot);
+    const tex = buildTextures(map.id);
 
     // Massive 20,000 x 20,000 Sculpted Open-World Terrain Mesh + Horizon Apron (Zero Z-fighting!)
     const terrainGeo = new THREE.PlaneGeometry(map.width + 4800, map.height + 4800, 200, 200);
     terrainGeo.rotateX(-Math.PI / 2);
     const pos = terrainGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const colLow = new THREE.Color(isDepot ? 0x4b514e : 0xd3b788);
-    const colMid = new THREE.Color(isDepot ? 0x5c625e : 0xc09b68);
-    const colHigh = new THREE.Color(isDepot ? 0x6f746c : 0xa1794e);
-    const colRoad = new THREE.Color(isDepot ? 0x414647 : 0x9c8664);
-    const colTrench = new THREE.Color(0x523f2c);
-    const colOasis = new THREE.Color(isDepot ? 0x455346 : 0x8f8f5c);
+    const colLow = new THREE.Color(isSnow ? 0xc2d5e8 : (isUrban ? 0x4b6e39 : (isDepot ? 0x4b514e : 0xd3b788)));
+    const colMid = new THREE.Color(isSnow ? 0xe4eff9 : (isUrban ? 0x5c7d42 : (isDepot ? 0x5c625e : 0xc09b68)));
+    const colHigh = new THREE.Color(isSnow ? 0xf7fbff : (isUrban ? 0x6c7c52 : (isDepot ? 0x6f746c : 0xa1794e)));
+    const colRoad = new THREE.Color(isSnow ? 0x8ea2b5 : (isUrban ? 0x3b4042 : (isDepot ? 0x414647 : 0x9c8664)));
+    const colTrench = new THREE.Color(isSnow ? 0x596a7a : (isUrban ? 0x3a3e38 : 0x523f2c));
+    const colOasis = new THREE.Color(isSnow ? 0x9cb4c9 : (isUrban ? 0x34592a : (isDepot ? 0x455346 : 0x8f8f5c)));
     const tmpCol = new THREE.Color();
 
     const cx = map.width * 0.5, cz = map.height * 0.5;
@@ -972,20 +1039,22 @@
       }
       pos.setY(i, wy);
 
-      // Visual compacted desert roads leading cleanly out all 4 cardinal gates far into the 20km desert!
-      const onRoadNS = Math.abs(wx - cx) < 120 && Math.abs(wz - cz) > 300 && Math.abs(wz - cz) < 7500;
-      const onRoadEW = Math.abs(wz - cz) < 120 && Math.abs(wx - cx) > 300 && Math.abs(wx - cx) < 7500;
+      // Paved asphalt town streets & plaza in Urban Forest, or tactical roads in Snow/Desert!
+      const roadHalfW = isUrban ? 145 : 120;
+      const onRoadNS = Math.abs(wx - cx) < roadHalfW && Math.abs(wz - cz) < 7500;
+      const onRoadEW = Math.abs(wz - cz) < roadHalfW && Math.abs(wx - cx) < 7500;
+      const inUrbanPlaza = isUrban && Math.abs(wx - cx) < 760 && Math.abs(wz - cz) < 620;
 
       if (inTrench) {
         tmpCol.copy(colTrench);
-      } else if (onRoadNS || onRoadEW) {
+      } else if (onRoadNS || onRoadEW || inUrbanPlaza) {
         tmpCol.copy(colRoad);
       } else {
         const hNorm = Math.max(0, Math.min(1, (wy + 35) / 110));
         tmpCol.copy(colLow).lerp(colMid, Math.min(1, hNorm * 1.2));
         if (hNorm > 0.55) tmpCol.lerp(colHigh, Math.min(1, (hNorm - 0.55) * 1.7));
         const scrub = hash2(Math.floor(wx * 0.006), Math.floor(wz * 0.006));
-        if (scrub > 0.86 && hNorm < 0.45) tmpCol.lerp(colOasis, 0.22);
+        if (scrub > 0.84 && hNorm < 0.45) tmpCol.lerp(colOasis, isUrban ? 0.35 : 0.22);
       }
       colors[i * 3] = tmpCol.r; colors[i * 3 + 1] = tmpCol.g; colors[i * 3 + 2] = tmpCol.b;
     }
@@ -997,10 +1066,10 @@
       new THREE.MeshStandardMaterial({
         map: tex.groundTex,
         bumpMap: tex.groundBump,
-        bumpScale: 0.65,
+        bumpScale: isSnow ? 0.45 : 0.65,
         vertexColors: true,
-        roughness: 0.94,
-        metalness: 0.02,
+        roughness: isSnow ? 0.82 : 0.94,
+        metalness: isSnow ? 0.06 : 0.02,
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1
@@ -1009,17 +1078,23 @@
     terrainMesh.receiveShadow = true;
     scene.add(terrainMesh);
 
-    // 360° Far Horizon Arabian Desert Mountain Ranges (12,000 - 15,500 units away — well outside playable 20,000x20,000!)
-    const mtnMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x57636b : 0xb59168, roughness: 0.96, flatShading: true });
-    const mtnDarkMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x475259 : 0x96754e, roughness: 0.98, flatShading: true });
+    // 360° Far Horizon Mountain Ranges (Snowy Alpine Peaks / Green Woodland Hills / Desert Mesas!)
+    const mtnMat = new THREE.MeshStandardMaterial({
+      color: isSnow ? 0xdbe9f6 : (isUrban ? 0x3f5e39 : (isDepot ? 0x57636b : 0xb59168)),
+      roughness: 0.94, flatShading: true
+    });
+    const mtnDarkMat = new THREE.MeshStandardMaterial({
+      color: isSnow ? 0x6e859c : (isUrban ? 0x2f4a2b : (isDepot ? 0x475259 : 0x96754e)),
+      roughness: 0.96, flatShading: true
+    });
     for (let i = 0; i < 64; i++) {
       const a = (i / 64) * Math.PI * 2;
       const dist = 12200 + hash2(i, 21) * 3200;
-      const topR = 260 + hash2(i, 25) * 480;
-      const botR = topR + 600 + hash2(i, 22) * 850;
-      const mh = 520 + hash2(i, 23) * 840;
+      const topR = isSnow ? (35 + hash2(i, 25) * 90) : (260 + hash2(i, 25) * 480);
+      const botR = topR + 650 + hash2(i, 22) * 850;
+      const mh = (isSnow ? 920 : 520) + hash2(i, 23) * (isSnow ? 1100 : 840);
       const mesa = new THREE.Mesh(
-        new THREE.CylinderGeometry(topR, botR, mh, 7),
+        new THREE.CylinderGeometry(topR, botR, mh, isSnow ? 6 : 7),
         i % 3 === 0 ? mtnDarkMat : mtnMat
       );
       mesa.scale.set(1.0 + hash2(i, 26) * 0.9, 1.0, 0.65 + hash2(i, 27) * 0.6);
@@ -1032,18 +1107,26 @@
     const wallMat = new THREE.MeshStandardMaterial({
       map: tex.wallTex, bumpMap: tex.wallBump, bumpScale: 1.5, roughness: 0.88
     });
-    const roofMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x3b4447 : 0x9c8462, roughness: 0.90 });
-    const ceilingMat = new THREE.MeshStandardMaterial({ color: isDepot ? 0x2a3032 : 0x5f4e39, roughness: 0.96 });
-    const crateMat = new THREE.MeshStandardMaterial({ map: tex.crateTex, roughness: 0.78, metalness: isDepot ? 0.35 : 0.06 });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: isSnow ? 0xe4eff8 : (isUrban ? 0x52575a : (isDepot ? 0x3b4447 : 0x9c8462)),
+      roughness: isSnow ? 0.78 : 0.90
+    });
+    const ceilingMat = new THREE.MeshStandardMaterial({
+      color: isSnow ? 0x3c4957 : (isUrban ? 0x3a3d3f : (isDepot ? 0x2a3032 : 0x5f4e39)),
+      roughness: 0.96
+    });
+    const crateMat = new THREE.MeshStandardMaterial({
+      map: tex.crateTex, roughness: 0.78, metalness: (isDepot || isSnow || isUrban) ? 0.32 : 0.06
+    });
     const platMat = new THREE.MeshStandardMaterial({
       map: tex.platformTex, bumpMap: tex.wallBump, bumpScale: 0.7, roughness: 0.78, metalness: 0.22
     });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x33393b, metalness: 0.65, roughness: 0.38 });
-    const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x9b8763, roughness: 0.94 });
+    const sandbagMat = new THREE.MeshStandardMaterial({ color: isSnow ? 0xcad9e8 : (isUrban ? 0x626660 : 0x9b8763), roughness: 0.94 });
     const trenchMat = new THREE.MeshStandardMaterial({ map: tex.trenchTex, roughness: 0.95 });
     const rockMat = new THREE.MeshStandardMaterial({ map: tex.rockTex, roughness: 0.94, flatShading: true });
-    const bushDark = new THREE.MeshStandardMaterial({ color: isDepot ? 0x22411f : 0x335327, roughness: 0.92 });
-    const bushLight = new THREE.MeshStandardMaterial({ color: isDepot ? 0x345e2f : 0x4b6e35, roughness: 0.88 });
+    const bushDark = new THREE.MeshStandardMaterial({ color: isSnow ? 0x24463c : (isUrban ? 0x214a22 : (isDepot ? 0x22411f : 0x335327)), roughness: 0.92 });
+    const bushLight = new THREE.MeshStandardMaterial({ color: isSnow ? 0xcfe2f2 : (isUrban ? 0x3a7332 : (isDepot ? 0x345e2f : 0x4b6e35)), roughness: 0.86 });
 
     const palmBarkTex = makeCanvasTexture(128, (g, s) => {
       g.fillStyle = '#5b432b';
@@ -1058,7 +1141,10 @@
     const palmLeafDark = new THREE.MeshStandardMaterial({ color: 0x2a5323, roughness: 0.84, side: THREE.DoubleSide });
     const palmLeafBright = new THREE.MeshStandardMaterial({ color: 0x416e2d, roughness: 0.80, side: THREE.DoubleSide });
     const dateClusterMat = new THREE.MeshStandardMaterial({ color: 0xb07022, roughness: 0.74 });
-    const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0x244627, roughness: 0.88, flatShading: true });
+    const pineLeafMat = new THREE.MeshStandardMaterial({ color: isSnow ? 0x1e4035 : 0x244627, roughness: 0.88, flatShading: true });
+    const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xeef6ff, roughness: 0.74, flatShading: true });
+    const oakLeafDark = new THREE.MeshStandardMaterial({ color: 0x265425, roughness: 0.86, flatShading: true });
+    const oakLeafLight = new THREE.MeshStandardMaterial({ color: 0x457c32, roughness: 0.84, flatShading: true });
     const acaciaLeafMat = new THREE.MeshStandardMaterial({ color: 0x47682e, roughness: 0.88, flatShading: true });
 
     function makeSignboardMaterials(labelText) {
@@ -1338,6 +1424,48 @@
           crown.add(topCanopy);
           treeGroup.add(crown);
           treeGroup.userData.crown = crown;
+        } else if (kind === 'oak') {
+          // Lush Woodland Oak Tree with thick bark trunk & multi-clustered rounded leafy canopy!
+          const mainTrunk = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 7.6, hT * 0.44, 9), acaciaBarkMat);
+          mainTrunk.position.y = hT * 0.22; mainTrunk.castShadow = true;
+          treeGroup.add(mainTrunk);
+          const crown = new THREE.Group();
+          crown.position.y = hT * 0.56;
+          const mainBlob = new THREE.Mesh(new THREE.DodecahedronGeometry(32, 1), oakLeafDark);
+          mainBlob.scale.set(1.15, 0.92, 1.15); mainBlob.castShadow = true;
+          crown.add(mainBlob);
+          for (let b = 0; b < 5; b++) {
+            const ba = (b / 5) * Math.PI * 2 + hash2(idx, b + 70) * 0.5;
+            const blob = new THREE.Mesh(new THREE.DodecahedronGeometry(20 + hash2(idx, b + 80) * 8, 1), b % 2 === 0 ? oakLeafLight : oakLeafDark);
+            blob.position.set(Math.cos(ba) * 20, (b % 2 === 0 ? 8 : -4), Math.sin(ba) * 20);
+            blob.scale.set(1.1, 0.85, 1.1); blob.castShadow = true;
+            crown.add(blob);
+          }
+          treeGroup.add(crown);
+          treeGroup.userData.crown = crown;
+        } else if (kind === 'snow_pine') {
+          // Snow-Capped Alpine Evergreen Pine Tree!
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 6.2, hT * 0.48, 8), acaciaBarkMat);
+          trunk.position.y = hT * 0.24; trunk.castShadow = true;
+          treeGroup.add(trunk);
+          const crown = new THREE.Group();
+          for (let tier = 0; tier < 4; tier++) {
+            const rad = 35 - tier * 6.8;
+            const ch = 34 - tier * 3.5;
+            const yT = hT * 0.34 + tier * 20;
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, ch, 8), tier % 2 === 0 ? pineLeafMat : bushDark);
+            cone.position.y = yT;
+            cone.rotation.y = tier * 0.65 + idx;
+            cone.castShadow = true;
+            crown.add(cone);
+            // White snow cap resting cleanly atop each pine tier!
+            const snowCap = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.78, ch * 0.46, 8), snowCapMat);
+            snowCap.position.y = yT + ch * 0.28;
+            snowCap.rotation.y = cone.rotation.y;
+            crown.add(snowCap);
+          }
+          treeGroup.add(crown);
+          treeGroup.userData.crown = crown;
         } else {
           const trunk = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 6.0, hT * 0.5, 8), acaciaBarkMat);
           trunk.position.y = hT * 0.25; trunk.castShadow = true;
@@ -1396,7 +1524,7 @@
           const r = 10 + hash2(idx * 10 + k, 1) * 10;
           const bx = (hash2(idx * 10 + k, 2) - 0.5) * (obs.w * 0.78);
           const bz = (hash2(idx * 10 + k, 3) - 0.5) * (obs.h * 0.78);
-          const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), k % 3 === 0 ? bushDark : (k % 3 === 1 ? bushLight : acaciaLeafMat));
+          const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), k % 3 === 0 ? bushDark : (k % 3 === 1 ? bushLight : (isSnow ? pineLeafMat : acaciaLeafMat)));
           tuft.position.set(bx, r * 0.70 + 2, bz);
           tuft.scale.set(1.15, 0.78 + hash2(idx * 10 + k, 4) * 0.3, 1.15);
           tuft.castShadow = true;
@@ -1409,18 +1537,21 @@
       }
     }
 
-    // Subtle atmospheric dust motes drifting across the compound & desert
-    const pCount = 260;
+    // Atmospheric weather particles (Snowflakes in Snow Fortress / Pollen in Forest / Sand Dust in Desert!)
+    const pCount = isSnow ? 520 : 260;
     const pPos = new Float32Array(pCount * 3);
     for (let i = 0; i < pCount; i++) {
-      pPos[i * 3] = cx + (Math.random() - 0.5) * 4400;
-      pPos[i * 3 + 1] = 14 + Math.random() * 190;
-      pPos[i * 3 + 2] = cz + (Math.random() - 0.5) * 4400;
+      pPos[i * 3] = cx + (Math.random() - 0.5) * (isSnow ? 2400 : 4400);
+      pPos[i * 3 + 1] = 10 + Math.random() * (isSnow ? 260 : 190);
+      pPos[i * 3 + 2] = cz + (Math.random() - 0.5) * (isSnow ? 2400 : 4400);
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
     dustParticles = new THREE.Points(pGeo, new THREE.PointsMaterial({
-      color: isDepot ? 0xcfd8dc : 0xffe4b8, size: 2.2, transparent: true, opacity: 0.30
+      color: isSnow ? 0xffffff : (isUrban ? 0xe8f5c8 : (isDepot ? 0xcfd8dc : 0xffe4b8)),
+      size: isSnow ? 3.2 : 2.2,
+      transparent: true,
+      opacity: isSnow ? 0.72 : 0.30
     }));
     scene.add(dustParticles);
   }
@@ -2897,9 +3028,20 @@
     }
     if (dustParticles) {
       const arr = dustParticles.geometry.attributes.position.array;
+      const isSnow = mapData && mapData.id === 'snow_fortress';
       for (let i = 0; i < arr.length; i += 3) {
-        arr[i] += dt * 11;
+        if (isSnow) {
+          arr[i] += dt * (7 + Math.sin(tSec * 1.1 + i) * 3.5);
+          arr[i + 1] -= dt * 28;
+          arr[i + 2] += dt * 4;
+          if (arr[i + 1] < Math.max(4, smoothCamY - 20)) arr[i + 1] = smoothCamY + 240 + (i % 60);
+        } else {
+          arr[i] += dt * 11;
+        }
         if (arr[i] > smoothCamX + 2200) arr[i] = smoothCamX - 2200;
+        else if (arr[i] < smoothCamX - 2200) arr[i] = smoothCamX + 2200;
+        if (arr[i + 2] > smoothCamZ + 2200) arr[i + 2] = smoothCamZ - 2200;
+        else if (arr[i + 2] < smoothCamZ - 2200) arr[i + 2] = smoothCamZ + 2200;
       }
       dustParticles.geometry.attributes.position.needsUpdate = true;
     }
@@ -2985,9 +3127,9 @@
         ? Math.sin(walkBobPhase) * (isSprinting ? 0.45 : 0.22)
         : 0;
 
-      // Subtle natural breathing micro-sway ONLY when scoped without Hold-Breath (0 when prone or holding breath!)
-      const breathMult = (isScoped && currentWeapon === 'sniper' && !steadyBreath && localStance !== 2)
-        ? (localStance === 1 ? 0.0005 : 0.0011)
+      // Zero breath sway when crouched, prone, or holding breath; ultra-tight standing sniper breath only
+      const breathMult = (isScoped && currentWeapon === 'sniper' && !steadyBreath && localStance === 0)
+        ? 0.00055
         : 0;
       const breathYaw = Math.sin(tSec * 1.65) * breathMult;
       const breathPitch = Math.cos(tSec * 2.15) * breathMult * 0.7;

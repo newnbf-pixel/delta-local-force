@@ -44,9 +44,16 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   String? _queuedLookJs;
   String? _queuedStateJs;
 
-  // Multi-touch isolated Look pointer tracking
+  // Multi-touch isolated Look & Screen-Tap/Hold Fire pointer tracking
   int? _lookPointerId;
   Offset? _lastLookPos;
+  DateTime? _lookDownTime;
+  double _lookTotalMoved = 0;
+  int? _screenFirePointerId;
+  bool _screenFireHeld = false;
+  bool _screenTapFiring = false;
+  Timer? _tapFireTimer;
+  Timer? _holdFireTimer;
 
   // Local 3D FPS camera & input state
   Offset _moveStick = Offset.zero;
@@ -246,11 +253,37 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _drainJsQueue();
   }
 
+  void _clearTouchFireState() {
+    _holdFireTimer?.cancel();
+    _holdFireTimer = null;
+    _tapFireTimer?.cancel();
+    _tapFireTimer = null;
+    _lookPointerId = null;
+    _lastLookPos = null;
+    _lookDownTime = null;
+    _lookTotalMoved = 0;
+    _screenFirePointerId = null;
+    _screenFireHeld = false;
+    _screenTapFiring = false;
+    _fireButtonDown = false;
+  }
+
+  void _triggerScreenTapFire() {
+    _tapFireTimer?.cancel();
+    _screenTapFiring = true;
+    _pushInput(force: true);
+    _tapFireTimer = Timer(const Duration(milliseconds: 115), () {
+      _screenTapFiring = false;
+      if (!_exiting) _pushInput(force: true);
+    });
+  }
+
   @override
   void dispose() {
     _exiting = true;
     WidgetsBinding.instance.removeObserver(this);
     _inputPump?.cancel();
+    _clearTouchFireState();
     widget.settings.removeListener(_onSettingsChanged);
     widget.session.removeListener(_onSessionUpdated);
     _shutdown3dEngine();
@@ -262,6 +295,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _exiting = true;
     _navigatedOut = true;
     _inputPump?.cancel();
+    _clearTouchFireState();
     widget.settings.removeListener(_onSettingsChanged);
     widget.session.removeListener(_onSessionUpdated);
     _shutdown3dEngine();
@@ -286,6 +320,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final worldMoveX = forward * cosY - strafe * sinY;
     final worldMoveY = forward * sinY + strafe * cosY;
 
+    final isFiring = _fireButtonDown || _screenFireHeld || _screenTapFiring;
     final sprinting = _stance == PlayerStance.standing && forward > 0.72 && _moveMag > 0.8;
 
     widget.session.sendInput(
@@ -294,7 +329,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         moveY: worldMoveY.clamp(-1.0, 1.0),
         aimAngle: _yaw,
         aimPitch: _pitch,
-        firing: _fireButtonDown,
+        firing: isFiring,
+        scoped: _scoped,
         weapon: _weapon,
         stance: _stance,
         sprinting: sprinting,
@@ -319,6 +355,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       _navigatedOut = true;
       _exiting = true;
       _inputPump?.cancel();
+      _clearTouchFireState();
       widget.settings.removeListener(_onSettingsChanged);
       widget.session.removeListener(_onSessionUpdated);
       _shutdown3dEngine();
@@ -337,6 +374,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       _navigatedOut = true;
       _exiting = true;
       _inputPump?.cancel();
+      _clearTouchFireState();
       widget.settings.removeListener(_onSettingsChanged);
       widget.session.removeListener(_onSessionUpdated);
       _shutdown3dEngine();
@@ -355,22 +393,31 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final double userMult;
     if (_scoped && _weapon == WeaponType.sniper) {
       baseSens = _sniperZoom >= 20
-          ? 0.00038
-          : (_sniperZoom >= 14 ? 0.00058 : (_sniperZoom >= 8 ? 0.00105 : 0.00185));
+          ? 0.00028
+          : (_sniperZoom >= 14 ? 0.00044 : (_sniperZoom >= 8 ? 0.00082 : 0.00145));
       userMult = widget.settings.scopeSensitivity;
     } else if (_scoped) {
-      baseSens = 0.0028;
+      baseSens = 0.0021;
       userMult = widget.settings.scopeSensitivity;
     } else {
-      baseSens = 0.0046;
+      baseSens = 0.0040;
       userMult = widget.settings.aimSensitivity;
     }
-    // Linear, ultra-predictable precision touch curve (NO jumpy camera spikes!)
+    // Precision Non-Linear Micro-Aim Curve:
+    // Tiny micro-drags (< 6px) get fine 0.56x-0.78x damping for pixel-level headshots,
+    // while fast swipes ramp smoothly up to 1.12x for responsive 180-degree turns!
     final speed = delta.distance;
-    final curve = _scoped ? 1.0 : (0.85 + (speed / 36.0).clamp(0.0, 0.35));
+    final double curve;
+    if (_scoped) {
+      curve = speed < 5.0 ? (0.58 + (speed / 5.0) * 0.32) : 0.96;
+    } else if (speed < 6.0) {
+      curve = 0.56 + (speed / 6.0) * 0.24;
+    } else {
+      curve = 0.80 + ((speed - 6.0) / 34.0).clamp(0.0, 0.32);
+    }
     final sens = baseSens * curve * userMult;
     _yaw += delta.dx * sens;
-    _pitch = (_pitch - delta.dy * sens * 0.80).clamp(-1.08, 0.88);
+    _pitch = (_pitch - delta.dy * sens * 0.62).clamp(-1.08, 0.88);
     _sync3dLook();
   }
 
@@ -383,7 +430,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Future<void> _openTacticalMap(AppStrings s) async {
     if (_exiting || _dialogOpen) return;
     _dialogOpen = true;
-    _fireButtonDown = false;
+    _clearTouchFireState();
     _moveStick = Offset.zero;
     final snap = widget.session.latestSnapshot;
     final isSolo = widget.session.roomConfig?.roomCode == 'SOLO';
@@ -462,7 +509,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Future<void> _openPauseMenu(AppStrings s) async {
     if (_exiting || _dialogOpen) return;
     _dialogOpen = true;
-    _fireButtonDown = false;
+    _clearTouchFireState();
     _moveStick = Offset.zero;
     final isHost = widget.session.isHost;
     if (isHost) widget.session.setPaused(true);
@@ -644,7 +691,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   : const ColoredBox(color: DeltaTheme.bgDark),
             ),
 
-            // Isolated Multi-Touch Look Layer
+            // Isolated Multi-Touch Look + Optional Screen-Tap/Hold Fire Layer
             if (isAlive)
               Positioned.fill(
                 child: Listener(
@@ -652,150 +699,210 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   onPointerDown: (ev) {
                     _unlockAudio();
                     final sz = MediaQuery.of(context).size;
-                    final inLeftJoystick = ev.position.dx < 175 && ev.position.dy > sz.height - 230;
-                    if (!inLeftJoystick && _lookPointerId == null) {
+                    final inLeftJoystick = ev.position.dx < 145 && ev.position.dy > sz.height - 175;
+                    final inTopBar = ev.position.dy < 44;
+                    if (inLeftJoystick || inTopBar) return;
+
+                    final allowScreenFire =
+                        widget.settings.fireControlMode != FireControlMode.button;
+
+                    if (_lookPointerId == null) {
                       _lookPointerId = ev.pointer;
                       _lastLookPos = ev.position;
+                      _lookDownTime = DateTime.now();
+                      _lookTotalMoved = 0;
+
+                      if (allowScreenFire) {
+                        _holdFireTimer?.cancel();
+                        final downPtr = ev.pointer;
+                        _holdFireTimer = Timer(const Duration(milliseconds: 170), () {
+                          if (!_exiting &&
+                              _lookPointerId == downPtr &&
+                              _lookTotalMoved < 11.0) {
+                            _screenFireHeld = true;
+                            _pushInput(force: true);
+                          }
+                        });
+                      }
+                    } else if (allowScreenFire && _screenFirePointerId == null) {
+                      // 2nd finger on screen while aiming -> instant zero-latency firing!
+                      _screenFirePointerId = ev.pointer;
+                      _screenFireHeld = true;
+                      _pushInput(force: true);
                     }
                   },
                   onPointerMove: (ev) {
                     if (ev.pointer == _lookPointerId && _lastLookPos != null) {
-                      _applyLookDelta(ev.position - _lastLookPos!);
+                      final delta = ev.position - _lastLookPos!;
+                      _lookTotalMoved += delta.distance;
+                      if (_lookTotalMoved >= 11.0 && !_screenFireHeld) {
+                        _holdFireTimer?.cancel();
+                      }
+                      _applyLookDelta(delta);
                       _lastLookPos = ev.position;
                     }
                   },
                   onPointerUp: (ev) {
+                    if (ev.pointer == _screenFirePointerId) {
+                      _screenFirePointerId = null;
+                      _screenFireHeld = false;
+                      _pushInput(force: true);
+                    }
                     if (ev.pointer == _lookPointerId) {
+                      _holdFireTimer?.cancel();
+                      final wasHolding = _screenFireHeld && _screenFirePointerId == null;
+                      final allowScreenFire =
+                          widget.settings.fireControlMode != FireControlMode.button;
+                      final elapsedMs = _lookDownTime == null
+                          ? 999
+                          : DateTime.now().difference(_lookDownTime!).inMilliseconds;
+                      final wasQuickTap =
+                          allowScreenFire && !wasHolding && elapsedMs < 240 && _lookTotalMoved < 16.0;
+
                       _lookPointerId = null;
                       _lastLookPos = null;
+                      _lookDownTime = null;
+                      _lookTotalMoved = 0;
+
+                      if (wasHolding) {
+                        _screenFireHeld = false;
+                        _pushInput(force: true);
+                      } else if (wasQuickTap) {
+                        _triggerScreenTapFire();
+                      }
                     }
                   },
                   onPointerCancel: (ev) {
+                    if (ev.pointer == _screenFirePointerId) {
+                      _screenFirePointerId = null;
+                      _screenFireHeld = false;
+                      _pushInput(force: true);
+                    }
                     if (ev.pointer == _lookPointerId) {
+                      _holdFireTimer?.cancel();
                       _lookPointerId = null;
                       _lastLookPos = null;
+                      _lookDownTime = null;
+                      _lookTotalMoved = 0;
+                      if (_screenFireHeld && _screenFirePointerId == null) {
+                        _screenFireHeld = false;
+                        _pushInput(force: true);
+                      }
                     }
                   },
                 ),
               ),
 
-            // Top Tactical HUD
+            // Ultra-Compact Non-Obstructive Top Tactical HUD
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
+                        // Merged Slim Stats Pill: HP + Armor + Score + Kills + Alive
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.7),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: DeltaTheme.border),
+                            color: Colors.black.withValues(alpha: 0.52),
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              width: 0.9,
+                            ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.favorite, color: DeltaTheme.danger, size: 14),
-                                  const SizedBox(width: 5),
-                                  SizedBox(
-                                    width: 60,
-                                    child: LinearProgressIndicator(
+                              const Icon(Icons.favorite, color: DeltaTheme.danger, size: 12),
+                              const SizedBox(width: 3),
+                              SizedBox(
+                                width: 42,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    LinearProgressIndicator(
                                       value: (hp / 100.0).clamp(0.0, 1.0),
-                                      minHeight: 6,
-                                      borderRadius: BorderRadius.circular(3),
+                                      minHeight: 4.5,
+                                      borderRadius: BorderRadius.circular(2),
                                       backgroundColor: Colors.white12,
                                       color: hp > 50
                                           ? DeltaTheme.success
                                           : (hp > 25 ? DeltaTheme.sandAccent : DeltaTheme.danger),
                                     ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text('$hp', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11)),
-                                ],
-                              ),
-                              if (armor > 0) ...[
-                                const SizedBox(height: 3),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.shield, color: Colors.lightBlueAccent, size: 13),
-                                    const SizedBox(width: 5),
-                                    SizedBox(
-                                      width: 60,
-                                      child: LinearProgressIndicator(
+                                    if (armor > 0) ...[
+                                      const SizedBox(height: 1.5),
+                                      LinearProgressIndicator(
                                         value: (armor / 100.0).clamp(0.0, 1.0),
-                                        minHeight: 5,
-                                        borderRadius: BorderRadius.circular(3),
+                                        minHeight: 3.0,
+                                        borderRadius: BorderRadius.circular(2),
                                         backgroundColor: Colors.white12,
                                         color: Colors.lightBlueAccent,
                                       ),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text('$armor', style: const TextStyle(fontSize: 10, color: Colors.lightBlueAccent)),
+                                    ],
                                   ],
                                 ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.7),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: DeltaTheme.border),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.stars, color: Color(0xFFFFD54F), size: 15),
-                              const SizedBox(width: 3),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '$hp',
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 10.5),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 12,
+                                margin: const EdgeInsets.symmetric(horizontal: 6),
+                                color: Colors.white24,
+                              ),
+                              const Icon(Icons.stars, color: Color(0xFFFFD54F), size: 12),
+                              const SizedBox(width: 2),
                               Text(
                                 '$score',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w900,
-                                  fontSize: 12.5,
+                                  fontSize: 10.5,
                                   color: Color(0xFFFFD54F),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              const Icon(Icons.military_tech, color: DeltaTheme.sandAccent, size: 15),
-                              const SizedBox(width: 2),
-                              Text('$kills', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
-                              const SizedBox(width: 8),
-                              const Icon(Icons.groups, color: DeltaTheme.success, size: 14),
-                              const SizedBox(width: 2),
-                              Text('$aliveCount', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.military_tech, color: DeltaTheme.sandAccent, size: 12),
+                              const SizedBox(width: 1),
+                              Text(
+                                '$kills',
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 10.5),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.groups, color: DeltaTheme.success, size: 12),
+                              const SizedBox(width: 1),
+                              Text(
+                                '$aliveCount',
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 10.5),
+                              ),
                             ],
                           ),
                         ),
 
                         const Spacer(),
 
+                        // Compact Top-Right Mini Action Pills (TPP/FPP, Map, Mute, Pause)
                         GestureDetector(
                           onTap: () {
                             _unlockAudio();
                             widget.settings.toggleCameraMode();
                           },
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                            height: 28,
+                            padding: const EdgeInsets.symmetric(horizontal: 7),
                             decoration: BoxDecoration(
                               color: widget.settings.isThirdPerson
-                                  ? DeltaTheme.olivePrimary.withValues(alpha: 0.92)
-                                  : Colors.black.withValues(alpha: 0.70),
-                              borderRadius: BorderRadius.circular(10),
+                                  ? DeltaTheme.olivePrimary.withValues(alpha: 0.78)
+                                  : Colors.black.withValues(alpha: 0.52),
+                              borderRadius: BorderRadius.circular(8),
                               border: Border.all(
-                                color: DeltaTheme.sandAccent.withValues(alpha: 0.8),
-                                width: 1.2,
+                                color: DeltaTheme.sandAccent.withValues(alpha: 0.6),
+                                width: 0.9,
                               ),
                             ),
                             child: Row(
@@ -805,16 +912,16 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                                   widget.settings.isThirdPerson
                                       ? Icons.accessibility_new
                                       : Icons.visibility,
-                                  size: 16,
+                                  size: 13,
                                   color: DeltaTheme.sandAccent,
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 3),
                                 Text(
                                   widget.settings.isThirdPerson
                                       ? s.camToggleShortTpp
                                       : s.camToggleShortFpp,
                                   style: const TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 10,
                                     fontWeight: FontWeight.w800,
                                     color: Colors.white,
                                   ),
@@ -824,79 +931,82 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                           ),
                         ),
                         const SizedBox(width: 4),
-
-                        IconButton(
-                          onPressed: () => _openTacticalMap(s),
-                          tooltip: s.openMapBtn,
-                          style: IconButton.styleFrom(
-                            backgroundColor: DeltaTheme.sandAccent.withValues(alpha: 0.9),
-                          ),
-                          icon: const Icon(Icons.map, color: Colors.black, size: 20),
+                        _MiniHudIconBtn(
+                          icon: Icons.map,
+                          color: Colors.black,
+                          bgColor: DeltaTheme.sandAccent.withValues(alpha: 0.85),
+                          onTap: () => _openTacticalMap(s),
                         ),
                         const SizedBox(width: 4),
-
-                        IconButton(
-                          onPressed: _toggleMute,
-                          style: IconButton.styleFrom(backgroundColor: Colors.black.withValues(alpha: 0.65)),
-                          icon: Icon(
-                            _muted ? Icons.volume_off : Icons.volume_up,
-                            color: _muted ? DeltaTheme.danger : Colors.white,
-                            size: 19,
-                          ),
+                        _MiniHudIconBtn(
+                          icon: _muted ? Icons.volume_off : Icons.volume_up,
+                          color: _muted ? DeltaTheme.danger : Colors.white,
+                          bgColor: Colors.black.withValues(alpha: 0.52),
+                          onTap: _toggleMute,
                         ),
                         const SizedBox(width: 4),
-
-                        IconButton(
-                          onPressed: () => _openPauseMenu(s),
-                          style: IconButton.styleFrom(backgroundColor: Colors.black.withValues(alpha: 0.65)),
-                          icon: const Icon(Icons.pause, color: Colors.white, size: 20),
+                        _MiniHudIconBtn(
+                          icon: Icons.pause,
+                          color: Colors.white,
+                          bgColor: Colors.black.withValues(alpha: 0.52),
+                          onTap: () => _openPauseMenu(s),
                         ),
                       ],
                     ),
 
-                    if (_activePlan.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: DeltaTheme.olivePrimary.withValues(alpha: 0.78),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '${s.battlePlanLabel}: $_activePlan',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                    // Subtle Battle Plan / Compact Kill Feed aligned top-right (never overlaps top-left mini radar!)
+                    if (_activePlan.isNotEmpty || feed.isNotEmpty)
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_activePlan.isNotEmpty)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 3),
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: DeltaTheme.olivePrimary.withValues(alpha: 0.62),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${s.battlePlanLabel}: $_activePlan',
+                                    style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              for (final entry in feed.take(2))
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 2),
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.46),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    entry.type == 'kill'
+                                        ? s.eliminatedEvent(
+                                            entry.actorName ?? '?', entry.targetName ?? '?')
+                                        : (entry.type == 'pickup'
+                                            ? s.pickupEvent(entry.actorName ?? '?', entry.targetName)
+                                            : s.disconnectedEvent(entry.actorName ?? '?')),
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: entry.type == 'pickup'
+                                          ? const Color(0xFFFFD54F)
+                                          : (entry.type == 'kill'
+                                              ? DeltaTheme.sandAccent
+                                              : DeltaTheme.textSecondary),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
-
-                    if (feed.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      for (final entry in feed.take(3))
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 3),
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.66),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            entry.type == 'kill'
-                                ? s.eliminatedEvent(entry.actorName ?? '?', entry.targetName ?? '?')
-                                : (entry.type == 'pickup'
-                                    ? s.pickupEvent(entry.actorName ?? '?', entry.targetName)
-                                    : s.disconnectedEvent(entry.actorName ?? '?')),
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: entry.type == 'pickup'
-                                  ? const Color(0xFFFFD54F)
-                                  : (entry.type == 'kill'
-                                      ? DeltaTheme.sandAccent
-                                      : DeltaTheme.textSecondary),
-                            ),
-                          ),
-                        ),
-                    ],
                   ],
                 ),
               ),
@@ -936,58 +1046,17 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 ),
               ),
 
-            if (isAlive && _scoped && _weapon == WeaponType.sniper)
-              Positioned(
-                left: 16,
-                top: MediaQuery.of(context).size.height * 0.44,
-                child: GestureDetector(
-                  onTap: () => _setSteadyBreath(!_steadyBreath),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: _steadyBreath
-                          ? DeltaTheme.success.withValues(alpha: 0.88)
-                          : Colors.black.withValues(alpha: 0.72),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: _steadyBreath ? Colors.white : DeltaTheme.sandAccent,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.air,
-                          size: 16,
-                          color: _steadyBreath ? Colors.black : DeltaTheme.sandAccent,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          s.holdBreathBtn,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: _steadyBreath ? Colors.black : Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
             if (!isAlive)
               Align(
                 alignment: Alignment.bottomCenter,
                 child: SafeArea(
                   child: Container(
-                    margin: const EdgeInsets.only(bottom: 28),
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+                    margin: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                     decoration: BoxDecoration(
                       color: (isEndless ? DeltaTheme.olivePrimary : DeltaTheme.danger)
-                          .withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(14),
+                          .withValues(alpha: 0.88),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       isEndless && respawnSec > 0
@@ -996,7 +1065,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
-                        fontSize: 15,
+                        fontSize: 13.5,
                       ),
                     ),
                   ),
@@ -1012,7 +1081,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     stance: _stance,
                     hidden: me?.hidden ?? false,
                     scoped: _scoped,
+                    steadyBreath: _steadyBreath,
                     sniperZoom: _sniperZoom,
+                    showFireButton: widget.settings.fireControlMode != FireControlMode.screenTap,
                     onMoveChanged: (delta, mag) {
                       _unlockAudio();
                       _moveStick = delta;
@@ -1052,7 +1123,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                           if (!_scoped) _steadyBreath = false;
                         });
                         _sync3dLook();
+                        _pushInput(force: true);
                       }
+                    },
+                    onToggleSteadyBreath: () {
+                      _unlockAudio();
+                      _setSteadyBreath(!_steadyBreath);
                     },
                     onSelectSniperZoom: (z) {
                       _unlockAudio();
@@ -1064,6 +1140,42 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _MiniHudIconBtn extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final Color bgColor;
+  final VoidCallback onTap;
+
+  const _MiniHudIconBtn({
+    required this.icon,
+    required this.color,
+    required this.bgColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.16),
+            width: 0.8,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Icon(icon, color: color, size: 15),
       ),
     );
   }

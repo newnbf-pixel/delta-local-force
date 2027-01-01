@@ -333,6 +333,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         divisions: 26,
                         onChanged: cfg.setScopeSensitivity,
                       ),
+                      const SizedBox(height: 10),
+                      Text(
+                        s.fireControlModeLabel,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        s.fireModeDesc,
+                        style: const TextStyle(fontSize: 11.5, color: DeltaTheme.textSecondary),
+                      ),
+                      const SizedBox(height: 10),
+                      SegmentedButton<FireControlMode>(
+                        segments: [
+                          ButtonSegment(
+                            value: FireControlMode.button,
+                            icon: const Icon(Icons.radio_button_checked, size: 15),
+                            label: Text(s.fireModeButtonLabel, style: const TextStyle(fontSize: 11.5)),
+                          ),
+                          ButtonSegment(
+                            value: FireControlMode.screenTap,
+                            icon: const Icon(Icons.touch_app, size: 15),
+                            label: Text(s.fireModeScreenLabel, style: const TextStyle(fontSize: 11.5)),
+                          ),
+                          ButtonSegment(
+                            value: FireControlMode.both,
+                            icon: const Icon(Icons.all_inclusive, size: 15),
+                            label: Text(s.fireModeBothLabel, style: const TextStyle(fontSize: 11.5)),
+                          ),
+                        ],
+                        selected: {cfg.fireControlMode},
+                        onSelectionChanged: (set) => cfg.setFireControlMode(set.first),
+                      ),
                     ],
                   ),
 

@@ -99,23 +99,27 @@ class _VirtualJoystickState extends State<VirtualJoystick> {
   }
 }
 
-/// Pro Mobile 3D FPS Controls:
-/// - Left: 3-Stance Selector (Stand / Crouch / Prone) + Movement Joystick (push full forward = Sprint!)
-/// - Center bottom: Compact 6-Weapon Quick Selector Strip (1-tap switch between M4, M24, MP5, M870, M9, Knife)
-/// - Right: Scope/Red-Dot Sight button + Big Aim-While-Firing button (drag ON the fire button to keep tracking!)
+/// Pro Mobile 3D FPS Controls (Compact Non-Obstructive Layout):
+/// - Left: Compact translucent Movement Joystick (push full forward = Sprint!)
+/// - Center bottom: Slim 6-Weapon Quick Selector Strip
+/// - Right edge: Compact vertically stacked Aim/Scope + Stand/Crouch/Prone buttons (+ Sniper Zoom & Hold Breath when scoped)
+/// - Inside-right: Optional compact zero-latency Fire button (hidden when user chooses Screen-Tap-Only fire mode)
 class TacticalTouchControls extends StatelessWidget {
   final WeaponType activeWeapon;
   final double cooldownRemaining;
   final PlayerStance stance;
   final bool hidden;
   final bool scoped;
+  final bool steadyBreath;
   final int sniperZoom;
+  final bool showFireButton;
   final void Function(Offset move, double mag) onMoveChanged;
   final void Function(bool pressed) onFireButtonChanged;
   final void Function(DragUpdateDetails details) onFireDragAim;
   final void Function(WeaponType weapon) onSelectWeapon;
   final void Function(PlayerStance stance) onSelectStance;
   final VoidCallback onToggleScope;
+  final VoidCallback? onToggleSteadyBreath;
   final void Function(int zoom)? onSelectSniperZoom;
 
   const TacticalTouchControls({
@@ -125,13 +129,16 @@ class TacticalTouchControls extends StatelessWidget {
     required this.stance,
     required this.hidden,
     required this.scoped,
+    this.steadyBreath = false,
     this.sniperZoom = 8,
+    this.showFireButton = true,
     required this.onMoveChanged,
     required this.onFireButtonChanged,
     required this.onFireDragAim,
     required this.onSelectWeapon,
     required this.onSelectStance,
     required this.onToggleScope,
+    this.onToggleSteadyBreath,
     this.onSelectSniperZoom,
   });
 
@@ -153,7 +160,7 @@ class TacticalTouchControls extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.fromLTRB(10, 0, 8, 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -161,31 +168,182 @@ class TacticalTouchControls extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                // Left side: Stance buttons + Move Joystick
-                Column(
+                // Left side: Clean compact movement joystick only (clear view of left battlefield!)
+                VirtualJoystick(
+                  size: 106,
+                  accentColor: DeltaTheme.sandAccent,
+                  centerIcon: Icons.open_with,
+                  onChanged: onMoveChanged,
+                ),
+
+                // Right side: Optional compact Fire Trigger + Vertically Stacked Aim & Stance Column
+                Row(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    // Clear 3-Stance Tactical Selector: Stand / Crouch / Prone (Lying flat on ground!)
-                    Row(
+                    if (showFireButton) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: (_) => onFireButtonChanged(true),
+                          onPointerMove: (ev) => onFireDragAim(
+                            DragUpdateDetails(
+                              globalPosition: ev.position,
+                              localPosition: ev.localPosition,
+                              delta: ev.delta,
+                            ),
+                          ),
+                          onPointerUp: (_) => onFireButtonChanged(false),
+                          onPointerCancel: (_) => onFireButtonChanged(false),
+                          child: SizedBox(
+                            width: 68,
+                            height: 68,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Container(
+                                  width: 68,
+                                  height: 68,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: RadialGradient(
+                                      colors: [
+                                        const Color(0xFFFF5252).withValues(alpha: 0.86),
+                                        const Color(0xFFB71C1C).withValues(alpha: 0.82),
+                                      ],
+                                    ),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(alpha: 0.72),
+                                      width: 2.0,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: 0.42),
+                                        blurRadius: 8,
+                                      ),
+                                    ],
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.my_location, color: Colors.white, size: 19),
+                                      Text(
+                                        s.fireBtn,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (cdFrac > 0.04)
+                                  SizedBox(
+                                    width: 68,
+                                    height: 68,
+                                    child: CircularProgressIndicator(
+                                      value: 1.0 - cdFrac,
+                                      strokeWidth: 3.2,
+                                      color: DeltaTheme.sandAccent,
+                                      backgroundColor: Colors.transparent,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+
+                    // Far-Right Compact Vertical Stack: Zoom/Breath (when sniper-scoped) -> Aim -> Stand -> Crouch -> Prone
+                    Column(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        _MiniStanceBtn(
+                        if (activeWeapon == WeaponType.sniper && scoped && onSelectSniperZoom != null) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.62),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFF69F0AE).withValues(alpha: 0.65),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final z in const [4, 8, 14, 20])
+                                  GestureDetector(
+                                    onTap: () => onSelectSniperZoom!(z),
+                                    child: Container(
+                                      margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: sniperZoom == z
+                                            ? const Color(0xFF69F0AE)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        '${z}x',
+                                        style: TextStyle(
+                                          color: sniperZoom == z ? Colors.black : Colors.white,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                        ],
+                        if (activeWeapon == WeaponType.sniper &&
+                            scoped &&
+                            onToggleSteadyBreath != null) ...[
+                          _CompactRightBtn(
+                            icon: Icons.air,
+                            label: s.holdBreathBtn,
+                            active: steadyBreath,
+                            activeColor: DeltaTheme.success,
+                            onTap: onToggleSteadyBreath!,
+                          ),
+                          const SizedBox(height: 4),
+                        ],
+                        if (spec.supportsScope) ...[
+                          _CompactRightBtn(
+                            icon: Icons.center_focus_strong,
+                            label: activeWeapon == WeaponType.sniper
+                                ? '${sniperZoom}x'
+                                : s.aimSightBtn,
+                            active: scoped,
+                            activeColor: Colors.lightBlueAccent,
+                            onTap: onToggleScope,
+                          ),
+                          const SizedBox(height: 4),
+                        ],
+                        _CompactRightBtn(
                           icon: Icons.accessibility_new,
                           label: s.stanceStand,
                           active: stance == PlayerStance.standing,
                           onTap: () => onSelectStance(PlayerStance.standing),
                         ),
-                        const SizedBox(width: 6),
-                        _MiniStanceBtn(
+                        const SizedBox(height: 4),
+                        _CompactRightBtn(
                           icon: Icons.airline_seat_recline_normal,
                           label: s.stanceCrouch,
                           active: stance == PlayerStance.crouching,
                           activeColor: const Color(0xFFFFB74D),
                           onTap: () => onSelectStance(PlayerStance.crouching),
                         ),
-                        const SizedBox(width: 6),
-                        _MiniStanceBtn(
+                        const SizedBox(height: 4),
+                        _CompactRightBtn(
                           icon: Icons.airline_seat_flat,
                           label: s.stanceProne,
                           active: stance == PlayerStance.prone,
@@ -195,176 +353,14 @@ class TacticalTouchControls extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    VirtualJoystick(
-                      size: 124,
-                      accentColor: DeltaTheme.sandAccent,
-                      centerIcon: Icons.open_with,
-                      onChanged: onMoveChanged,
-                    ),
-                  ],
-                ),
-
-                // Right side: Variable 4x-20x Sniper Zoom + Scope/Sight + Zero-Latency Instant-Fire Trigger!
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (activeWeapon == WeaponType.sniper && scoped && onSelectSniperZoom != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.72),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: const Color(0xFF69F0AE).withValues(alpha: 0.7)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final z in const [4, 8, 14, 20])
-                              GestureDetector(
-                                onTap: () => onSelectSniperZoom!(z),
-                                child: Container(
-                                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: sniperZoom == z
-                                        ? const Color(0xFF69F0AE)
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    '${z}x',
-                                    style: TextStyle(
-                                      color: sniperZoom == z ? Colors.black : Colors.white,
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 11.5,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (spec.supportsScope) ...[
-                      GestureDetector(
-                        onTap: onToggleScope,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                          decoration: BoxDecoration(
-                            color: scoped
-                                ? Colors.lightBlueAccent.withValues(alpha: 0.9)
-                                : Colors.black.withValues(alpha: 0.62),
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(
-                              color: scoped ? Colors.white : Colors.white38,
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.center_focus_strong,
-                                color: scoped ? Colors.black : Colors.white,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                activeWeapon == WeaponType.sniper
-                                    ? '${s.scopeBtn} ${sniperZoom}x'
-                                    : s.aimSightBtn,
-                                style: TextStyle(
-                                  color: scoped ? Colors.black : Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-
-                    // Zero-Latency Raw Pointer Fire Trigger: fires IMMEDIATELY on touch-down,
-                    // unleashes full-auto while held, AND smoothly tracks aim when dragging!
-                    Listener(
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: (_) => onFireButtonChanged(true),
-                      onPointerMove: (ev) => onFireDragAim(
-                        DragUpdateDetails(
-                          globalPosition: ev.position,
-                          localPosition: ev.localPosition,
-                          delta: ev.delta,
-                        ),
-                      ),
-                      onPointerUp: (_) => onFireButtonChanged(false),
-                      onPointerCancel: (_) => onFireButtonChanged(false),
-                      child: SizedBox(
-                        width: 88,
-                        height: 88,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Container(
-                              width: 88,
-                              height: 88,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: const RadialGradient(
-                                  colors: [Color(0xFFFF5252), Color(0xFFB71C1C)],
-                                ),
-                                border: Border.all(color: Colors.white70, width: 2.5),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.55),
-                                    blurRadius: 10,
-                                  ),
-                                ],
-                              ),
-                              alignment: Alignment.center,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.my_location, color: Colors.white, size: 24),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    s.fireBtn,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (cdFrac > 0.04)
-                              SizedBox(
-                                width: 88,
-                                height: 88,
-                                child: CircularProgressIndicator(
-                                  value: 1.0 - cdFrac,
-                                  strokeWidth: 4,
-                                  color: DeltaTheme.sandAccent,
-                                  backgroundColor: Colors.transparent,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ],
             ),
 
-            const SizedBox(height: 8),
+            const SizedBox(height: 5),
 
-            // Bottom Compact 6-Weapon Quick-Select Bar
+            // Ultra-Slim Bottom 6-Weapon Quick-Select Bar
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -372,19 +368,19 @@ class TacticalTouchControls extends StatelessWidget {
                 children: WeaponType.values.map((w) {
                   final sel = w == activeWeapon;
                   return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 2.5),
                     child: GestureDetector(
                       onTap: () => onSelectWeapon(w),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
                           color: sel
-                              ? DeltaTheme.sandAccent
-                              : Colors.black.withValues(alpha: 0.65),
-                          borderRadius: BorderRadius.circular(14),
+                              ? DeltaTheme.sandAccent.withValues(alpha: 0.92)
+                              : Colors.black.withValues(alpha: 0.50),
+                          borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: sel ? Colors.white : Colors.white24,
-                            width: sel ? 1.6 : 1.0,
+                            width: sel ? 1.3 : 0.8,
                           ),
                         ),
                         child: Text(
@@ -392,7 +388,7 @@ class TacticalTouchControls extends StatelessWidget {
                           style: TextStyle(
                             color: sel ? Colors.black : Colors.white,
                             fontWeight: FontWeight.w800,
-                            fontSize: 11.5,
+                            fontSize: 10.5,
                           ),
                         ),
                       ),
@@ -408,7 +404,7 @@ class TacticalTouchControls extends StatelessWidget {
   }
 }
 
-class _MiniStanceBtn extends StatelessWidget {
+class _CompactRightBtn extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool active;
@@ -416,7 +412,7 @@ class _MiniStanceBtn extends StatelessWidget {
   final bool badgeDot;
   final VoidCallback onTap;
 
-  const _MiniStanceBtn({
+  const _CompactRightBtn({
     required this.icon,
     required this.label,
     required this.active,
@@ -428,37 +424,40 @@ class _MiniStanceBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        constraints: const BoxConstraints(minWidth: 58),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
         decoration: BoxDecoration(
           color: active
-              ? activeColor.withValues(alpha: 0.94)
-              : Colors.black.withValues(alpha: 0.66),
-          borderRadius: BorderRadius.circular(18),
+              ? activeColor.withValues(alpha: 0.88)
+              : Colors.black.withValues(alpha: 0.52),
+          borderRadius: BorderRadius.circular(11),
           border: Border.all(
-            color: active ? Colors.white : Colors.white38,
-            width: active ? 1.6 : 1.0,
+            color: active ? Colors.white : Colors.white30,
+            width: active ? 1.3 : 0.9,
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 17, color: active ? Colors.black : Colors.white),
-            const SizedBox(width: 5),
+            Icon(icon, size: 14, color: active ? Colors.black : Colors.white),
+            const SizedBox(width: 4),
             Text(
               label,
               style: TextStyle(
                 color: active ? Colors.black : Colors.white,
-                fontWeight: FontWeight.w900,
-                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                fontSize: 10,
               ),
             ),
             if (badgeDot) ...[
-              const SizedBox(width: 4),
+              const SizedBox(width: 3),
               Container(
-                width: 6,
-                height: 6,
+                width: 5,
+                height: 5,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: active ? Colors.black : DeltaTheme.success,

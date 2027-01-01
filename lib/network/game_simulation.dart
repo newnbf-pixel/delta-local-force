@@ -27,6 +27,7 @@ class _SimPlayer {
   WeaponType weapon = WeaponType.assault;
   double cooldown = 0;
   double postShotSlowTimer = 0;
+  double timeSinceLastShot = 1.0;
   int kills = 0;
   int score = 0;
   int streak = 0;
@@ -375,6 +376,7 @@ class GameSimulationEngine {
       }
 
       if (p.cooldown > 0) p.cooldown = math.max(0, p.cooldown - dt);
+      p.timeSinceLastShot = math.min(5.0, p.timeSinceLastShot + dt);
       if (p.postShotSlowTimer > 0) {
         p.postShotSlowTimer = math.max(0, p.postShotSlowTimer - dt);
       }
@@ -870,21 +872,30 @@ class GameSimulationEngine {
       weaponId: attacker.weapon.id,
     ));
 
+    final wasFirstShot = attacker.timeSinceLastShot > 0.25;
+    attacker.timeSinceLastShot = 0.0;
+
     final stanceSpreadMult = attacker.stance == PlayerStance.standing
         ? 0.72
-        : (attacker.stance == PlayerStance.crouching ? 0.32 : 0.10);
+        : (attacker.stance == PlayerStance.crouching ? 0.30 : 0.08);
+    final isHumanScoped = !attacker.isBot && attacker.lastInput.scoped;
+    final adsSpreadMult = isHumanScoped
+        ? (attacker.weapon == WeaponType.sniper ? 0.0 : 0.10)
+        : 1.0;
+    final firstShotMult = (!attacker.isBot && wasFirstShot) ? 0.22 : 1.0;
+    final effectiveSpreadMult = stanceSpreadMult * adsSpreadMult * firstShotMult;
     final count = spec.pellets;
 
     for (var i = 0; i < count; i++) {
-      // Bots have realistic human firing dispersion; human match-grade sniper stays pinpoint on crosshair!
+      // Bots have realistic human firing dispersion; human ADS & first-shot stay razor-sharp on crosshair!
       final botExtraDispersion = attacker.isBot ? (_rng.nextDouble() - 0.5) * 0.16 : 0.0;
       final yawOffset = (count > 1
               ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.018
-              : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult) +
+              : (_rng.nextDouble() - 0.5) * spec.spreadRad * effectiveSpreadMult) +
           botExtraDispersion;
       final pitchOffset = (count > 1
               ? (_rng.nextDouble() - 0.5) * spec.spreadRad * 0.52
-              : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult * 0.65) +
+              : (_rng.nextDouble() - 0.5) * spec.spreadRad * effectiveSpreadMult * 0.65) +
           (attacker.isBot ? (_rng.nextDouble() - 0.5) * 0.06 : 0.0);
 
       final rayYaw = aimYaw + yawOffset;

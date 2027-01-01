@@ -255,6 +255,14 @@ class AppStrings {
   String get customizeBtn => t('تخصيص المقاتل (شماغ / كاب / لباس)', 'Customize Soldier (Shemagh / Cap / Outfit)');
   String get camToggleShortTpp => t('خلفي', 'TPP');
   String get camToggleShortFpp => t('أول', 'FPP');
+  String get fireControlModeLabel => t('طريقة إطلاق النار', 'Firing Control Method');
+  String get fireModeButtonLabel => t('زر الإطلاق', 'Fire Button');
+  String get fireModeScreenLabel => t('الضغط على الشاشة', 'Tap Screen');
+  String get fireModeBothLabel => t('كلاهما', 'Both');
+  String get fireModeDesc => t(
+    'اختر بين إطلاق النار عبر زر الإطلاق المخصص، أو بالضغط/اللمس المطوّل مباشرة على الشاشة، أو تفعيل الاثنين معاً.',
+    'Choose between dedicated Fire button, tapping/holding anywhere on the open screen, or both together.',
+  );
 
   // Result
   String get roundOver => t('انتهت الجولة!', 'Match Summary');
@@ -274,9 +282,13 @@ class AppStrings {
   String mapName(String mapId) {
     switch (mapId) {
       case 'desert_outpost':
-        return t('ميدان نواف فراج العنزي (عالم مفتوح ضخم)', 'Nawaf Farraj Al-Enazi Massive Open World');
+        return t('ميدان نواف فراج العنزي (الصحراء المفتوحة)', 'Nawaf Farraj Al-Enazi Desert World');
+      case 'snow_fortress':
+        return t('القلعة الثلجية الجبلية (بيئة ثلجية)', 'Alpine Snow Fortress (Winter)');
+      case 'urban_forest':
+        return t('المدينة الحضرية والغابة (حرب شوارع وغابات)', 'Urban Tactical District & Forest');
       case 'old_depot':
-        return t('الميناء الصناعي المفتوح', 'Industrial Port Massive Open World');
+        return t('الميناء الصناعي المفتوح', 'Industrial Port Open World');
       default:
         return mapId;
     }
@@ -286,13 +298,23 @@ class AppStrings {
     switch (mapId) {
       case 'desert_outpost':
         return t(
-          'عالم صحراوي مفتوح هائل (20,000×20,000) يمتد لـ 10,000 وحدة في كل اتجاه، مبنى قيادة من 3 طوابق «ميدان نواف فراج العنزي»، أبراج قنص بسلالم صعود، و6 مراصد صحراوية بعيدة.',
-          'Massive 20,000x20,000 open desert extending 10,000 units in every direction, 3-story HQ & sniper towers with climbable stairs, and 6 remote desert outposts.',
+          'عالم صحراوي مفتوح هائل (20,000×20,000) بمبنى قيادة من 3 طوابق «ميدان نواف فراج العنزي»، أبراج قنص بسلالم صعود، و6 مراصد صحراوية بعيدة.',
+          'Massive 20,000x20,000 open desert with 3-story HQ & sniper towers, climbable stairs, and 6 remote desert outposts.',
+        );
+      case 'snow_fortress':
+        return t(
+          'قاعدة جبلية ثلجية متجمدة بتساقط ثلوج، مبنى قيادة محصّن بـ 3 طوابق وغرف داخلية، ملاجئ حراسة، خنادق وحواجز خرسانية وأشجار صنوبر مكسوة بالثلج.',
+          'Frozen alpine base with snowfall, 3-story command bunker with interior rooms, guard bunkers, concrete barriers, trenches & snow-capped pines.',
+        );
+      case 'urban_forest':
+        return t(
+          'حي حضري تكتيكي محاط بغابة كثيفة، شوارع إسفلتية، مبانٍ وغرف ومحلات قابلة للدخول، شرفات قنص علوية، سواتر شوارع، وأشجار بلوط وشجيرات للتخفي.',
+          'Tactical woodland town with asphalt streets, enterable houses & storefront rooms, upper sniper balconies, roadblocks, hedges & dense oak forest.',
         );
       case 'old_depot':
         return t(
-          'ميناء مفتوح هائل (20,000×20,000) بمبنى قيادة من 3 طوابق، سلالم صعود، غابات صنوبر، وتلال ساحلية ممتدة لآلاف الأمتار.',
-          'Massive 20,000x20,000 open harbor with 3-story command hangar, climbable stairs, pine forests & extended coastal hills.',
+          'ميناء مفتوح هائل (20,000×20,000) بمبنى قيادة من 3 طوابق، سلالم صعود، حاويات شحن، وغابات صنوبر ساحلية.',
+          'Massive 20,000x20,000 open harbor with 3-story command hangar, climbable stairs, cargo containers & coastal pine hills.',
         );
       default:
         return '';

@@ -129,10 +129,13 @@ class _SoloSetupScreenState extends State<SoloSetupScreen> {
                                 border: Border.all(color: Colors.white24),
                               ),
                               child: Icon(
-                                map.id == 'desert_outpost'
-                                    ? Icons.landscape
-                                    : Icons.warehouse,
-                                color: Colors.white,
+                                switch (map.id) {
+                                  'desert_outpost' => Icons.landscape,
+                                  'snow_fortress' => Icons.ac_unit,
+                                  'urban_forest' => Icons.location_city,
+                                  _ => Icons.warehouse,
+                                },
+                                color: map.id == 'snow_fortress' ? const Color(0xFF1A3A5C) : Colors.white,
                                 size: 28,
                               ),
                             ),

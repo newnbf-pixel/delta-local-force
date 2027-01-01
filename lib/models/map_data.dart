@@ -122,6 +122,27 @@ class GameMap {
   double terrainHeight(double x, double y) {
     final cx = width * 0.5;
     final cy = height * 0.5;
+    if (id == 'snow_fortress') {
+      // Alpine Snow Fortress: flat central compound, dramatic snow ridges & glacial valleys outside!
+      final dx = (x - cx) / 1450.0;
+      final dy = (y - cy) / 1450.0;
+      final r2 = dx * dx + dy * dy;
+      final blend = (math.max(0.0, r2 - 0.85) * 0.42).clamp(0.0, 1.0);
+      final h1 = math.sin(x * 0.0011) * math.cos(y * 0.00095) * 62.0;
+      final h2 = math.cos((x - y) * 0.00072) * 34.0;
+      final h3 = math.sin(x * 0.0022 + y * 0.0018) * 14.0;
+      return (h1 + h2 + h3) * blend;
+    }
+    if (id == 'urban_forest') {
+      // Urban Forest Compound: level paved town & crossroads, gentle rolling wooded hills beyond!
+      final dx = (x - cx) / 1650.0;
+      final dy = (y - cy) / 1650.0;
+      final r2 = dx * dx + dy * dy;
+      final blend = (math.max(0.0, r2 - 0.90) * 0.36).clamp(0.0, 1.0);
+      final h1 = math.sin(x * 0.00088) * math.sin(y * 0.00092) * 38.0;
+      final h2 = math.cos((x + y) * 0.00060) * 22.0;
+      return (h1 + h2) * blend;
+    }
     if (id == 'old_depot') {
       final dx = (x - cx) / 1600.0;
       final dy = (y - cy) / 1600.0;
@@ -436,7 +457,7 @@ class GameMap {
     return desertOutpost;
   }
 
-  static List<GameMap> get allMaps => const [desertOutpost, oldDepot];
+  static List<GameMap> get allMaps => const [desertOutpost, snowFortress, urbanForest, oldDepot];
 
   /// Map 1: MASSIVE 20,000 × 20,000 Open Desert World!
   /// Center at (10000, 10000) -> roam 10,000 units freely in EVERY direction!
@@ -841,6 +862,347 @@ class GameMap {
       MapObstacle(x: 14200, y: 9960, width: 62, height: 62, type: ObstacleType.tree, height3d: 142, label: 'pine'),
       MapObstacle(x: 9800, y: 6500, width: 60, height: 60, type: ObstacleType.tree, height3d: 138, label: 'pine'),
       MapObstacle(x: 10200, y: 13500, width: 60, height: 60, type: ObstacleType.tree, height3d: 138, label: 'pine'),
+    ],
+  );
+
+  /// Map 3: ALPINE SNOW FORTRESS — 20,000 × 20,000 Winter Mountain Military Base!
+  /// Features:
+  /// - 3-Story Reinforced Winter Command Bunker with enterable interior rooms, dividers & climbable stairs
+  /// - 2 Enterable 2-Story Snow Guard Bunkers (NW & SE) with climbable ramps & shooting parapets
+  /// - 2 Enterable Ground Checkpoint Cabins (NE & SW) with window slits & roofs
+  /// - Snow-banked defensive trenches, concrete jersey barriers, armored supply containers, glacial boulders & snow-capped pines!
+  static const snowFortress = GameMap(
+    id: 'snow_fortress',
+    width: 20000,
+    height: 20000,
+    groundColorHex: 0xFFD9E6F2,
+    gridColorHex: 0xFFB8CCE0,
+    spawns: [
+      SpawnPoint(9990, 10440, -1.57),
+      SpawnPoint(10010, 9560, 1.57),
+      SpawnPoint(9220, 10000, 0.0),
+      SpawnPoint(10780, 10000, 3.14),
+      SpawnPoint(9400, 9380, 0.7),
+      SpawnPoint(10600, 9380, 2.4),
+      SpawnPoint(9400, 10620, -0.7),
+      SpawnPoint(10600, 10620, -2.4),
+    ],
+    pickupSpawns: [
+      PickupSpawnPoint(9920, 10000, 'gold'),
+      PickupSpawnPoint(9400, 9560, 'armor'),
+      PickupSpawnPoint(10600, 10440, 'medkit'),
+      PickupSpawnPoint(10000, 9440, 'boost'),
+      PickupSpawnPoint(10000, 10560, 'armor'),
+      PickupSpawnPoint(7200, 10000, 'gold'),
+      PickupSpawnPoint(12800, 10000, 'gold'),
+    ],
+    obstacles: [
+      // Open-Access Winter Perimeter Fortification Walls (Huge 520u road gates!)
+      MapObstacle(x: 9000, y: 9060, width: 740, height: 30, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 10260, y: 9060, width: 740, height: 30, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 9000, y: 10910, width: 740, height: 30, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 10260, y: 10910, width: 740, height: 30, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 8780, y: 9240, width: 30, height: 500, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 8780, y: 10260, width: 30, height: 500, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 11190, y: 9240, width: 30, height: 500, type: ObstacleType.wall, height3d: 44),
+      MapObstacle(x: 11190, y: 10260, width: 30, height: 500, type: ObstacleType.wall, height3d: 44),
+
+      // 1) Central 3-Story Reinforced Winter Command Bunker (Enterable Ground Rooms + Floor 2 + Floor 3 Sniper Deck!)
+      MapObstacle(x: 9740, y: 9810, width: 190, height: 20, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 10070, y: 9810, width: 190, height: 20, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 9740, y: 10170, width: 190, height: 20, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 10070, y: 10170, width: 190, height: 20, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 9740, y: 9810, width: 20, height: 130, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 9740, y: 10060, width: 20, height: 130, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 10240, y: 9810, width: 20, height: 130, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 10240, y: 10060, width: 20, height: 130, type: ObstacleType.wall, height3d: 58),
+      // Interior tactical bunker room dividers (real indoor CQB cover!)
+      MapObstacle(x: 9985, y: 9830, width: 18, height: 115, type: ObstacleType.wall, height3d: 52),
+      MapObstacle(x: 9985, y: 10055, width: 18, height: 115, type: ObstacleType.wall, height3d: 52),
+      MapObstacle(x: 9830, y: 9975, width: 70, height: 34, type: ObstacleType.crate, height3d: 24),
+      MapObstacle(x: 10095, y: 9975, width: 70, height: 34, type: ObstacleType.crate, height3d: 24),
+      // Floor 2 Deck (+58) & West/East Stairs
+      MapObstacle(x: 9740, y: 9810, width: 520, height: 380, type: ObstacleType.platform, height3d: 58, label: 'القيادة الثلجية'),
+      MapObstacle(x: 9568, y: 9945, width: 186, height: 110, type: ObstacleType.ramp, height3d: 58, rampDir: RampDir.posX),
+      MapObstacle(x: 10246, y: 9945, width: 186, height: 110, type: ObstacleType.ramp, height3d: 58, rampDir: RampDir.negX),
+      MapObstacle(x: 9740, y: 10174, width: 520, height: 14, type: ObstacleType.wall, baseZ: 58, height3d: 18),
+      MapObstacle(x: 9740, y: 9810, width: 520, height: 14, type: ObstacleType.wall, baseZ: 58, height3d: 18),
+      // Floor 3 Sniper Deck (+116) & Stairs + Roof + Signboards
+      MapObstacle(x: 9740, y: 9810, width: 360, height: 380, type: ObstacleType.platform, baseZ: 58, height3d: 58),
+      MapObstacle(x: 10086, y: 9845, width: 164, height: 100, type: ObstacleType.ramp, baseZ: 58, height3d: 58, rampDir: RampDir.negX),
+      MapObstacle(x: 9740, y: 10174, width: 360, height: 14, type: ObstacleType.wall, baseZ: 116, height3d: 18),
+      MapObstacle(x: 9740, y: 9810, width: 360, height: 14, type: ObstacleType.wall, baseZ: 116, height3d: 18),
+      MapObstacle(x: 9736, y: 9806, width: 368, height: 388, type: ObstacleType.roof, baseZ: 170, height3d: 8, label: 'سقف القلعة الثلجية'),
+      MapObstacle(x: 9765, y: 10188, width: 310, height: 10, type: ObstacleType.signboard, baseZ: 182, height3d: 44, label: 'ميدان نواف فراج العنزي'),
+      MapObstacle(x: 9765, y: 9802, width: 310, height: 10, type: ObstacleType.signboard, baseZ: 182, height3d: 44, label: 'ميدان نواف فراج العنزي'),
+
+      // 2) NW Enterable 2-Story Snow Guard Bunker (x: 9260..9540, y: 9440..9680)
+      MapObstacle(x: 9260, y: 9440, width: 100, height: 18, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9440, y: 9440, width: 100, height: 18, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9260, y: 9662, width: 100, height: 18, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9440, y: 9662, width: 100, height: 18, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9260, y: 9440, width: 18, height: 240, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9522, y: 9440, width: 18, height: 85, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9522, y: 9595, width: 18, height: 85, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9260, y: 9440, width: 280, height: 240, type: ObstacleType.platform, height3d: 54),
+      MapObstacle(x: 9526, y: 9515, width: 155, height: 90, type: ObstacleType.ramp, height3d: 54, rampDir: RampDir.negX),
+      MapObstacle(x: 9260, y: 9666, width: 280, height: 14, type: ObstacleType.wall, baseZ: 54, height3d: 18),
+      MapObstacle(x: 9260, y: 9440, width: 280, height: 14, type: ObstacleType.wall, baseZ: 54, height3d: 18),
+      MapObstacle(x: 9360, y: 9540, width: 52, height: 34, type: ObstacleType.crate, height3d: 24),
+
+      // 3) SE Enterable 2-Story Snow Guard Bunker (x: 10460..10740, y: 10320..10560)
+      MapObstacle(x: 10460, y: 10320, width: 100, height: 18, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10640, y: 10320, width: 100, height: 18, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10460, y: 10542, width: 100, height: 18, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10640, y: 10542, width: 100, height: 18, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10722, y: 10320, width: 18, height: 240, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10460, y: 10320, width: 18, height: 85, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10460, y: 10475, width: 18, height: 85, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10460, y: 10320, width: 280, height: 240, type: ObstacleType.platform, height3d: 54),
+      MapObstacle(x: 10319, y: 10395, width: 155, height: 90, type: ObstacleType.ramp, height3d: 54, rampDir: RampDir.posX),
+      MapObstacle(x: 10460, y: 10546, width: 280, height: 14, type: ObstacleType.wall, baseZ: 54, height3d: 18),
+      MapObstacle(x: 10460, y: 10320, width: 280, height: 14, type: ObstacleType.wall, baseZ: 54, height3d: 18),
+      MapObstacle(x: 10585, y: 10420, width: 52, height: 34, type: ObstacleType.crate, height3d: 24),
+
+      // 4) NE & SW Enterable Ground Checkpoint Rooms (with wide doorways, window sills & roofs!)
+      // NE Room (x: 10480..10720, y: 9460..9660)
+      MapObstacle(x: 10480, y: 9460, width: 240, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 10704, y: 9460, width: 16, height: 200, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 10480, y: 9644, width: 75, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 10645, y: 9644, width: 75, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 10480, y: 9460, width: 16, height: 200, type: ObstacleType.wall, height3d: 20), // Low shooting window wall!
+      MapObstacle(x: 10480, y: 9460, width: 240, height: 200, type: ObstacleType.roof, baseZ: 50, height3d: 8),
+      // SW Room (x: 9280..9520, y: 10340..10540)
+      MapObstacle(x: 9280, y: 10524, width: 240, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 9280, y: 10340, width: 16, height: 200, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 9280, y: 10340, width: 75, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 9445, y: 10340, width: 75, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 9504, y: 10340, width: 16, height: 200, type: ObstacleType.wall, height3d: 20), // Low shooting window wall!
+      MapObstacle(x: 9280, y: 10340, width: 240, height: 200, type: ObstacleType.roof, baseZ: 50, height3d: 8),
+
+      // 5) Tactical Winter Barricades, Jersey Barriers, Trenches, Supply Containers & Glacial Boulders
+      MapObstacle(x: 9660, y: 9400, width: 680, height: 72, type: ObstacleType.trench, height3d: 16),
+      MapObstacle(x: 9660, y: 10528, width: 680, height: 72, type: ObstacleType.trench, height3d: 16),
+      // Low concrete jersey barriers (crouch cover across approaches!)
+      MapObstacle(x: 9740, y: 9640, width: 130, height: 18, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 10130, y: 9640, width: 130, height: 18, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 9740, y: 10342, width: 130, height: 18, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 10130, y: 10342, width: 130, height: 18, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 9420, y: 9930, width: 20, height: 140, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 10560, y: 9930, width: 20, height: 140, type: ObstacleType.wall, height3d: 22),
+      // Armored arctic containers
+      MapObstacle(x: 9120, y: 9780, width: 160, height: 58, type: ObstacleType.crate, height3d: 42),
+      MapObstacle(x: 10720, y: 10160, width: 160, height: 58, type: ObstacleType.crate, height3d: 42),
+      // Glacial boulders & snowdrifts
+      MapObstacle(x: 9040, y: 10160, width: 92, height: 78, type: ObstacleType.rock, height3d: 34),
+      MapObstacle(x: 10860, y: 9760, width: 92, height: 78, type: ObstacleType.rock, height3d: 34),
+      MapObstacle(x: 8400, y: 9820, width: 120, height: 95, type: ObstacleType.rock, height3d: 44),
+      MapObstacle(x: 11520, y: 10120, width: 120, height: 95, type: ObstacleType.rock, height3d: 44),
+      // Concealed snow-evergreen bushes
+      MapObstacle(x: 9560, y: 9740, width: 78, height: 68, type: ObstacleType.bush, height3d: 26),
+      MapObstacle(x: 10370, y: 10190, width: 78, height: 68, type: ObstacleType.bush, height3d: 26),
+      MapObstacle(x: 9150, y: 9220, width: 96, height: 84, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 10750, y: 10700, width: 96, height: 84, type: ObstacleType.bush, height3d: 28),
+
+      // 6) Remote Outer Alpine Sniper Bunker (West & East ridges at ±2,600u)
+      MapObstacle(x: 7260, y: 9880, width: 240, height: 240, type: ObstacleType.platform, height3d: 52),
+      MapObstacle(x: 7500, y: 9955, width: 150, height: 90, type: ObstacleType.ramp, height3d: 52, rampDir: RampDir.negX),
+      MapObstacle(x: 7260, y: 9880, width: 240, height: 14, type: ObstacleType.wall, baseZ: 52, height3d: 18),
+      MapObstacle(x: 7260, y: 10106, width: 240, height: 14, type: ObstacleType.wall, baseZ: 52, height3d: 18),
+      MapObstacle(x: 12500, y: 9880, width: 240, height: 240, type: ObstacleType.platform, height3d: 52),
+      MapObstacle(x: 12350, y: 9955, width: 150, height: 90, type: ObstacleType.ramp, height3d: 52, rampDir: RampDir.posX),
+      MapObstacle(x: 12500, y: 9880, width: 240, height: 14, type: ObstacleType.wall, baseZ: 52, height3d: 18),
+      MapObstacle(x: 12500, y: 10106, width: 240, height: 14, type: ObstacleType.wall, baseZ: 52, height3d: 18),
+
+      // 7) 32 Snow-Capped Alpine Pine Trees (Compound & 20km Winter Mountains!)
+      MapObstacle(x: 9600, y: 10250, width: 56, height: 56, type: ObstacleType.tree, height3d: 126, label: 'snow_pine'),
+      MapObstacle(x: 10340, y: 10250, width: 56, height: 56, type: ObstacleType.tree, height3d: 132, label: 'snow_pine'),
+      MapObstacle(x: 9600, y: 9700, width: 56, height: 56, type: ObstacleType.tree, height3d: 122, label: 'snow_pine'),
+      MapObstacle(x: 10340, y: 9700, width: 56, height: 56, type: ObstacleType.tree, height3d: 128, label: 'snow_pine'),
+      MapObstacle(x: 8940, y: 9240, width: 58, height: 58, type: ObstacleType.tree, height3d: 136, label: 'snow_pine'),
+      MapObstacle(x: 11000, y: 9240, width: 58, height: 58, type: ObstacleType.tree, height3d: 134, label: 'snow_pine'),
+      MapObstacle(x: 8940, y: 10720, width: 58, height: 58, type: ObstacleType.tree, height3d: 130, label: 'snow_pine'),
+      MapObstacle(x: 11000, y: 10720, width: 58, height: 58, type: ObstacleType.tree, height3d: 138, label: 'snow_pine'),
+      MapObstacle(x: 9700, y: 8820, width: 58, height: 58, type: ObstacleType.tree, height3d: 134, label: 'snow_pine'),
+      MapObstacle(x: 10240, y: 8820, width: 58, height: 58, type: ObstacleType.tree, height3d: 130, label: 'snow_pine'),
+      MapObstacle(x: 9700, y: 11140, width: 58, height: 58, type: ObstacleType.tree, height3d: 136, label: 'snow_pine'),
+      MapObstacle(x: 10240, y: 11140, width: 58, height: 58, type: ObstacleType.tree, height3d: 132, label: 'snow_pine'),
+      MapObstacle(x: 8200, y: 9600, width: 60, height: 60, type: ObstacleType.tree, height3d: 142, label: 'snow_pine'),
+      MapObstacle(x: 8200, y: 10400, width: 60, height: 60, type: ObstacleType.tree, height3d: 138, label: 'snow_pine'),
+      MapObstacle(x: 11800, y: 9600, width: 60, height: 60, type: ObstacleType.tree, height3d: 140, label: 'snow_pine'),
+      MapObstacle(x: 11800, y: 10400, width: 60, height: 60, type: ObstacleType.tree, height3d: 136, label: 'snow_pine'),
+      MapObstacle(x: 6800, y: 9700, width: 62, height: 62, type: ObstacleType.tree, height3d: 144, label: 'snow_pine'),
+      MapObstacle(x: 6800, y: 10300, width: 62, height: 62, type: ObstacleType.tree, height3d: 140, label: 'snow_pine'),
+      MapObstacle(x: 13200, y: 9700, width: 62, height: 62, type: ObstacleType.tree, height3d: 146, label: 'snow_pine'),
+      MapObstacle(x: 13200, y: 10300, width: 62, height: 62, type: ObstacleType.tree, height3d: 142, label: 'snow_pine'),
+      MapObstacle(x: 9720, y: 7400, width: 60, height: 60, type: ObstacleType.tree, height3d: 138, label: 'snow_pine'),
+      MapObstacle(x: 10280, y: 7400, width: 60, height: 60, type: ObstacleType.tree, height3d: 140, label: 'snow_pine'),
+      MapObstacle(x: 9720, y: 12600, width: 60, height: 60, type: ObstacleType.tree, height3d: 142, label: 'snow_pine'),
+      MapObstacle(x: 10280, y: 12600, width: 60, height: 60, type: ObstacleType.tree, height3d: 136, label: 'snow_pine'),
+    ],
+  );
+
+  /// Map 4: URBAN FOREST COMPOUND — 20,000 × 20,000 Green Woodland Town & CQB District!
+  /// Features:
+  /// - 3-Story Central Urban Tactical Building with dual connected ground rooms, shooting windows & rooftop deck
+  /// - 4 Enterable Corner Townhouses & Storefront Rooms (2 with climbable 2nd-floor sniper balconies!)
+  /// - Paved streets, concrete street barricades, shipping containers, lush hedges & dense Oak/Pine woodland!
+  static const urbanForest = GameMap(
+    id: 'urban_forest',
+    width: 20000,
+    height: 20000,
+    groundColorHex: 0xFF3E6134,
+    gridColorHex: 0xFF2E4A27,
+    spawns: [
+      SpawnPoint(10000, 10430, -1.57),
+      SpawnPoint(10000, 9570, 1.57),
+      SpawnPoint(9260, 10000, 0.0),
+      SpawnPoint(10740, 10000, 3.14),
+      SpawnPoint(9440, 9400, 0.78),
+      SpawnPoint(10560, 9400, 2.35),
+      SpawnPoint(9440, 10600, -0.78),
+      SpawnPoint(10560, 10600, -2.35),
+    ],
+    pickupSpawns: [
+      PickupSpawnPoint(9860, 10000, 'gold'),
+      PickupSpawnPoint(10140, 10000, 'armor'),
+      PickupSpawnPoint(9380, 9540, 'medkit'),
+      PickupSpawnPoint(10620, 10460, 'medkit'),
+      PickupSpawnPoint(10000, 9440, 'boost'),
+      PickupSpawnPoint(10000, 10560, 'gold'),
+      PickupSpawnPoint(7400, 10000, 'gold'),
+      PickupSpawnPoint(12600, 10000, 'gold'),
+    ],
+    obstacles: [
+      // 1) Central 3-Story Urban Tactical Headquarters (Dual Enterable Ground Rooms + Floor 2 + Floor 3!)
+      MapObstacle(x: 9740, y: 9810, width: 190, height: 18, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 10070, y: 9810, width: 190, height: 18, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 9740, y: 10172, width: 190, height: 18, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 10070, y: 10172, width: 190, height: 18, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 9740, y: 9810, width: 18, height: 125, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 9740, y: 10065, width: 18, height: 125, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 10242, y: 9810, width: 18, height: 125, type: ObstacleType.wall, height3d: 58),
+      MapObstacle(x: 10242, y: 10065, width: 18, height: 125, type: ObstacleType.wall, height3d: 58),
+      // Internal Urban Room Partition with Center Doorway (2 distinct enterable indoor rooms!)
+      MapObstacle(x: 9992, y: 9828, width: 16, height: 112, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9992, y: 10060, width: 16, height: 112, type: ObstacleType.wall, height3d: 54),
+      // Floor 2 Deck (+58) & West/East Stairs
+      MapObstacle(x: 9740, y: 9810, width: 520, height: 380, type: ObstacleType.platform, height3d: 58, label: 'القيادة الحضرية'),
+      MapObstacle(x: 9568, y: 9945, width: 186, height: 110, type: ObstacleType.ramp, height3d: 58, rampDir: RampDir.posX),
+      MapObstacle(x: 10246, y: 9945, width: 186, height: 110, type: ObstacleType.ramp, height3d: 58, rampDir: RampDir.negX),
+      MapObstacle(x: 9740, y: 10174, width: 520, height: 14, type: ObstacleType.wall, baseZ: 58, height3d: 18),
+      MapObstacle(x: 9740, y: 9810, width: 520, height: 14, type: ObstacleType.wall, baseZ: 58, height3d: 18),
+      // Floor 3 Sniper Deck (+116) & Stairs + Roof + Signboards
+      MapObstacle(x: 9740, y: 9810, width: 360, height: 380, type: ObstacleType.platform, baseZ: 58, height3d: 58),
+      MapObstacle(x: 10086, y: 9845, width: 164, height: 100, type: ObstacleType.ramp, baseZ: 58, height3d: 58, rampDir: RampDir.negX),
+      MapObstacle(x: 9740, y: 10174, width: 360, height: 14, type: ObstacleType.wall, baseZ: 116, height3d: 18),
+      MapObstacle(x: 9740, y: 9810, width: 360, height: 14, type: ObstacleType.wall, baseZ: 116, height3d: 18),
+      MapObstacle(x: 9736, y: 9806, width: 368, height: 388, type: ObstacleType.roof, baseZ: 170, height3d: 8, label: 'سقف المدينة'),
+      MapObstacle(x: 9765, y: 10188, width: 310, height: 10, type: ObstacleType.signboard, baseZ: 182, height3d: 44, label: 'ميدان نواف فراج العنزي'),
+      MapObstacle(x: 9765, y: 9802, width: 310, height: 10, type: ObstacleType.signboard, baseZ: 182, height3d: 44, label: 'ميدان نواف فراج العنزي'),
+
+      // 2) NE 2-Story Enterable Urban Apartment House (x: 10440..10760, y: 9380..9660)
+      MapObstacle(x: 10440, y: 9380, width: 320, height: 16, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10744, y: 9380, width: 16, height: 280, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10440, y: 9644, width: 100, height: 16, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10660, y: 9644, width: 100, height: 16, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10440, y: 9380, width: 16, height: 95, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10440, y: 9565, width: 16, height: 95, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 10440, y: 9380, width: 320, height: 280, type: ObstacleType.platform, height3d: 54),
+      MapObstacle(x: 10290, y: 9475, width: 164, height: 90, type: ObstacleType.ramp, height3d: 54, rampDir: RampDir.posX),
+      MapObstacle(x: 10440, y: 9646, width: 320, height: 14, type: ObstacleType.wall, baseZ: 54, height3d: 18),
+      MapObstacle(x: 10440, y: 9380, width: 320, height: 14, type: ObstacleType.wall, baseZ: 54, height3d: 18),
+      MapObstacle(x: 10570, y: 9500, width: 58, height: 34, type: ObstacleType.crate, height3d: 24),
+
+      // 3) SW 2-Story Enterable Urban Apartment House (x: 9240..9560, y: 10340..10620)
+      MapObstacle(x: 9240, y: 10604, width: 320, height: 16, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9240, y: 10340, width: 16, height: 280, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9240, y: 10340, width: 100, height: 16, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9460, y: 10340, width: 100, height: 16, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9544, y: 10340, width: 16, height: 95, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9544, y: 10525, width: 16, height: 95, type: ObstacleType.wall, height3d: 54),
+      MapObstacle(x: 9240, y: 10340, width: 320, height: 280, type: ObstacleType.platform, height3d: 54),
+      MapObstacle(x: 9546, y: 10435, width: 164, height: 90, type: ObstacleType.ramp, height3d: 54, rampDir: RampDir.negX),
+      MapObstacle(x: 9240, y: 10606, width: 320, height: 14, type: ObstacleType.wall, baseZ: 54, height3d: 18),
+      MapObstacle(x: 9240, y: 10340, width: 320, height: 14, type: ObstacleType.wall, baseZ: 54, height3d: 18),
+      MapObstacle(x: 9370, y: 10460, width: 58, height: 34, type: ObstacleType.crate, height3d: 24),
+
+      // 4) NW & SE Enterable Street Storefront Rooms (with doorways, shooting windows & roofs!)
+      // NW Storefront (x: 9260..9540, y: 9400..9620)
+      MapObstacle(x: 9260, y: 9400, width: 280, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 9260, y: 9400, width: 16, height: 220, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 9260, y: 9604, width: 90, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 9450, y: 9604, width: 90, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 9524, y: 9400, width: 16, height: 220, type: ObstacleType.wall, height3d: 20), // Street firing window!
+      MapObstacle(x: 9260, y: 9400, width: 280, height: 220, type: ObstacleType.roof, baseZ: 50, height3d: 8),
+      // SE Storefront (x: 10460..10740, y: 10380..10600)
+      MapObstacle(x: 10460, y: 10584, width: 280, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 10724, y: 10380, width: 16, height: 220, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 10460, y: 10380, width: 90, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 10650, y: 10380, width: 90, height: 16, type: ObstacleType.wall, height3d: 50),
+      MapObstacle(x: 10460, y: 10380, width: 16, height: 220, type: ObstacleType.wall, height3d: 20), // Street firing window!
+      MapObstacle(x: 10460, y: 10380, width: 280, height: 220, type: ObstacleType.roof, baseZ: 50, height3d: 8),
+
+      // 5) Urban Concrete Street Barricades, Shipping Containers, Low Cover Walls & Roadside Hedges!
+      MapObstacle(x: 9740, y: 9620, width: 150, height: 18, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 10110, y: 9620, width: 150, height: 18, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 9740, y: 10362, width: 150, height: 18, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 10110, y: 10362, width: 150, height: 18, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 9380, y: 9890, width: 20, height: 220, type: ObstacleType.wall, height3d: 22),
+      MapObstacle(x: 10600, y: 9890, width: 20, height: 220, type: ObstacleType.wall, height3d: 22),
+      // Street shipping containers & supply crates
+      MapObstacle(x: 9060, y: 9740, width: 170, height: 60, type: ObstacleType.crate, height3d: 44),
+      MapObstacle(x: 10770, y: 10200, width: 170, height: 60, type: ObstacleType.crate, height3d: 44),
+      MapObstacle(x: 9820, y: 9340, width: 120, height: 48, type: ObstacleType.crate, height3d: 32),
+      MapObstacle(x: 10060, y: 10610, width: 120, height: 48, type: ObstacleType.crate, height3d: 32),
+      // Roadside lush camouflage hedges (stealth hiding!)
+      MapObstacle(x: 9600, y: 9710, width: 95, height: 70, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 10310, y: 10220, width: 95, height: 70, type: ObstacleType.bush, height3d: 28),
+      MapObstacle(x: 9120, y: 10160, width: 110, height: 85, type: ObstacleType.bush, height3d: 30),
+      MapObstacle(x: 10780, y: 9760, width: 110, height: 85, type: ObstacleType.bush, height3d: 30),
+      MapObstacle(x: 9680, y: 9160, width: 120, height: 85, type: ObstacleType.bush, height3d: 30),
+      MapObstacle(x: 10200, y: 10760, width: 120, height: 85, type: ObstacleType.bush, height3d: 30),
+      // Forest Mossy Boulders
+      MapObstacle(x: 8650, y: 9820, width: 105, height: 84, type: ObstacleType.rock, height3d: 38),
+      MapObstacle(x: 11260, y: 10120, width: 105, height: 84, type: ObstacleType.rock, height3d: 38),
+
+      // 6) Remote Woodland Guard Houses (West & East Forest Clearings at ±2,500u)
+      MapObstacle(x: 7360, y: 9880, width: 240, height: 240, type: ObstacleType.platform, height3d: 52),
+      MapObstacle(x: 7600, y: 9955, width: 150, height: 90, type: ObstacleType.ramp, height3d: 52, rampDir: RampDir.negX),
+      MapObstacle(x: 7360, y: 9880, width: 240, height: 14, type: ObstacleType.wall, baseZ: 52, height3d: 18),
+      MapObstacle(x: 7360, y: 10106, width: 240, height: 14, type: ObstacleType.wall, baseZ: 52, height3d: 18),
+      MapObstacle(x: 12400, y: 9880, width: 240, height: 240, type: ObstacleType.platform, height3d: 52),
+      MapObstacle(x: 12250, y: 9955, width: 150, height: 90, type: ObstacleType.ramp, height3d: 52, rampDir: RampDir.posX),
+      MapObstacle(x: 12400, y: 9880, width: 240, height: 14, type: ObstacleType.wall, baseZ: 52, height3d: 18),
+      MapObstacle(x: 12400, y: 10106, width: 240, height: 14, type: ObstacleType.wall, baseZ: 52, height3d: 18),
+
+      // 7) 34 Leafy Oak & Woodland Pine Trees (Streets, Parks & 20km Dense Forest!)
+      MapObstacle(x: 9600, y: 10260, width: 58, height: 58, type: ObstacleType.tree, height3d: 118, label: 'oak'),
+      MapObstacle(x: 10340, y: 10260, width: 58, height: 58, type: ObstacleType.tree, height3d: 124, label: 'oak'),
+      MapObstacle(x: 9600, y: 9680, width: 58, height: 58, type: ObstacleType.tree, height3d: 120, label: 'oak'),
+      MapObstacle(x: 10340, y: 9680, width: 58, height: 58, type: ObstacleType.tree, height3d: 116, label: 'oak'),
+      MapObstacle(x: 8960, y: 9280, width: 60, height: 60, type: ObstacleType.tree, height3d: 132, label: 'pine'),
+      MapObstacle(x: 10980, y: 9280, width: 60, height: 60, type: ObstacleType.tree, height3d: 136, label: 'pine'),
+      MapObstacle(x: 8960, y: 10680, width: 60, height: 60, type: ObstacleType.tree, height3d: 130, label: 'pine'),
+      MapObstacle(x: 10980, y: 10680, width: 60, height: 60, type: ObstacleType.tree, height3d: 134, label: 'pine'),
+      MapObstacle(x: 9120, y: 9020, width: 58, height: 58, type: ObstacleType.tree, height3d: 122, label: 'oak'),
+      MapObstacle(x: 10840, y: 9020, width: 58, height: 58, type: ObstacleType.tree, height3d: 126, label: 'oak'),
+      MapObstacle(x: 9120, y: 10940, width: 58, height: 58, type: ObstacleType.tree, height3d: 124, label: 'oak'),
+      MapObstacle(x: 10840, y: 10940, width: 58, height: 58, type: ObstacleType.tree, height3d: 120, label: 'oak'),
+      MapObstacle(x: 8500, y: 9540, width: 60, height: 60, type: ObstacleType.tree, height3d: 136, label: 'pine'),
+      MapObstacle(x: 8500, y: 10460, width: 60, height: 60, type: ObstacleType.tree, height3d: 126, label: 'oak'),
+      MapObstacle(x: 11500, y: 9540, width: 60, height: 60, type: ObstacleType.tree, height3d: 128, label: 'oak'),
+      MapObstacle(x: 11500, y: 10460, width: 60, height: 60, type: ObstacleType.tree, height3d: 138, label: 'pine'),
+      MapObstacle(x: 7900, y: 9700, width: 62, height: 62, type: ObstacleType.tree, height3d: 140, label: 'pine'),
+      MapObstacle(x: 7900, y: 10300, width: 62, height: 62, type: ObstacleType.tree, height3d: 130, label: 'oak'),
+      MapObstacle(x: 12100, y: 9700, width: 62, height: 62, type: ObstacleType.tree, height3d: 132, label: 'oak'),
+      MapObstacle(x: 12100, y: 10300, width: 62, height: 62, type: ObstacleType.tree, height3d: 142, label: 'pine'),
+      MapObstacle(x: 9660, y: 8400, width: 60, height: 60, type: ObstacleType.tree, height3d: 128, label: 'oak'),
+      MapObstacle(x: 10340, y: 8400, width: 60, height: 60, type: ObstacleType.tree, height3d: 136, label: 'pine'),
+      MapObstacle(x: 9660, y: 11600, width: 60, height: 60, type: ObstacleType.tree, height3d: 134, label: 'pine'),
+      MapObstacle(x: 10340, y: 11600, width: 60, height: 60, type: ObstacleType.tree, height3d: 126, label: 'oak'),
+      MapObstacle(x: 9700, y: 6900, width: 62, height: 62, type: ObstacleType.tree, height3d: 140, label: 'pine'),
+      MapObstacle(x: 10300, y: 13100, width: 62, height: 62, type: ObstacleType.tree, height3d: 138, label: 'pine'),
     ],
   );
 }

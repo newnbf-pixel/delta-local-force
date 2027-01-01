@@ -145,6 +145,7 @@ class PlayerInput {
   final double aimAngle;
   final double aimPitch;
   final bool firing;
+  final bool scoped;
   final WeaponType weapon;
   final PlayerStance stance;
   final bool sprinting;
@@ -156,6 +157,7 @@ class PlayerInput {
     this.aimAngle = 0,
     this.aimPitch = 0,
     this.firing = false,
+    this.scoped = false,
     this.weapon = WeaponType.assault,
     this.stance = PlayerStance.standing,
     this.sprinting = false,
@@ -167,9 +169,10 @@ class PlayerInput {
   Map<String, dynamic> toJson() => {
         'mx': double.parse(moveX.toStringAsFixed(3)),
         'my': double.parse(moveY.toStringAsFixed(3)),
-        'a': double.parse(aimAngle.toStringAsFixed(3)),
-        'p': double.parse(aimPitch.toStringAsFixed(3)),
+        'a': double.parse(aimAngle.toStringAsFixed(4)),
+        'p': double.parse(aimPitch.toStringAsFixed(4)),
         'f': firing,
+        'sc': scoped,
         'w': weapon.id,
         'st': stance.index,
         'sp': sprinting,
@@ -182,6 +185,7 @@ class PlayerInput {
         aimAngle: (json['a'] as num?)?.toDouble() ?? 0,
         aimPitch: ((json['p'] as num?)?.toDouble() ?? 0).clamp(-1.15, 0.95),
         firing: json['f'] as bool? ?? false,
+        scoped: json['sc'] as bool? ?? false,
         weapon: WeaponType.fromId(json['w'] as String?),
         stance: json.containsKey('st')
             ? PlayerStance.fromIndex((json['st'] as num?)?.toInt())

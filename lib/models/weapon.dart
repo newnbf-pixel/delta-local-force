@@ -61,7 +61,7 @@ class WeaponSpec {
       range: 2400,
       cooldownSec: 0.085, // Crisp ~705 RPM full-auto M4A1 cadence
       projectileSpeed: 2200,
-      spreadRad: 0.0055,
+      spreadRad: 0.0028, // Tightened match barrel dispersion
       supportsScope: true,
       scopeFov: 40, // 2x Holographic Tactical Sight
     ),
@@ -71,7 +71,7 @@ class WeaponSpec {
       range: 9500, // True multi-kilometer long-range sniping across 20,000x20,000 world!
       cooldownSec: 0.90, // Crisp tactical bolt-action cycle
       projectileSpeed: 3400,
-      spreadRad: 0.0002, // Match-grade pinpoint barrel precision
+      spreadRad: 0.00005, // Sub-MOA pinpoint sniper precision
       postShotSlowSec: 0.28,
       postShotSpeedFactor: 0.78,
       moveSpeedBonus: 0.96,
@@ -84,7 +84,7 @@ class WeaponSpec {
       range: 980,
       cooldownSec: 0.068, // Rapid ~880 RPM CQB MP5 burst
       projectileSpeed: 1850,
-      spreadRad: 0.013,
+      spreadRad: 0.0075,
       moveSpeedBonus: 1.06,
       supportsScope: true,
       scopeFov: 48,
@@ -96,7 +96,7 @@ class WeaponSpec {
       cooldownSec: 0.56, // Snappy tactical pump cycle
       projectileSpeed: 1450,
       pellets: 6,
-      spreadRad: 0.112,
+      spreadRad: 0.105,
       postShotSlowSec: 0.18,
       postShotSpeedFactor: 0.82,
     ),
@@ -106,7 +106,7 @@ class WeaponSpec {
       range: 850,
       cooldownSec: 0.16, // Fast semi-auto M9 trigger response
       projectileSpeed: 1650,
-      spreadRad: 0.0048,
+      spreadRad: 0.0025,
       moveSpeedBonus: 1.04,
     ),
     WeaponType.knife: WeaponSpec(
