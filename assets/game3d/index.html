@@ -48,25 +48,33 @@
       position: absolute; left: 13px; top: 13px; width: 2px; height: 2px;
       border-radius: 50%; background: #69f0ae; box-shadow: 0 0 3px #000;
     }
-    #crosshair.locked .ch-tick { background: #ff4444; box-shadow: 0 0 5px rgba(255,68,68,0.8); }
+    #crosshair.locked .ch-tick { background: #ff4444; box-shadow: 0 0 6px rgba(255,68,68,0.9); }
     #crosshair.locked .ch-dot { background: #ff4444; }
+    #crosshair.head-lock .ch-tick { background: #ffd54f; box-shadow: 0 0 8px rgba(255,213,79,0.95); }
+    #crosshair.head-lock .ch-dot { background: #ffd54f; width: 4px; height: 4px; left: 12px; top: 12px; }
+    #crosshair-zone-hint {
+      position: fixed; top: calc(50% + 22px); left: 50%; transform: translateX(-50%);
+      color: #ffd54f; font-size: 10.5px; font-weight: 900; letter-spacing: 0.4px;
+      text-shadow: 0 1px 4px #000; pointer-events: none; opacity: 0;
+      transition: opacity 0.08s ease; direction: rtl; white-space: nowrap;
+    }
 
     /* Hitmarker Crisp X (Gold on True Headshot!) */
     #hitmarker {
       position: fixed; top: 50%; left: 50%;
-      width: 28px; height: 28px; transform: translate(-50%, -50%) rotate(45deg);
+      width: 32px; height: 32px; transform: translate(-50%, -50%) rotate(45deg);
       pointer-events: none; opacity: 0; transition: opacity 0.06s;
     }
     #hitmarker::before, #hitmarker::after {
       content: ''; position: absolute; background: #ff4444;
-      box-shadow: 0 0 5px rgba(255,68,68,0.9);
+      box-shadow: 0 0 6px rgba(255,68,68,0.95);
     }
     #hitmarker.headshot::before, #hitmarker.headshot::after {
       background: #ffd54f;
-      box-shadow: 0 0 10px #ffd54f;
+      box-shadow: 0 0 12px #ffd54f;
     }
-    #hitmarker::before { top: 12.5px; left: 0; width: 28px; height: 2.5px; }
-    #hitmarker::after { left: 12.5px; top: 0; height: 28px; width: 2.5px; }
+    #hitmarker::before { top: 14.5px; left: 0; width: 32px; height: 3px; }
+    #hitmarker::after { left: 14.5px; top: 0; height: 32px; width: 3px; }
 
     /* Pro Military First-Focal-Plane Ballistic Mil-Dot Sniper Optic (4x / 8x / 14x / 20x) */
     #scope-overlay {
@@ -127,10 +135,10 @@
       transform: translate(-50%, -50%); background: #ff3b3b; box-shadow: 0 0 8px #ff3b3b;
     }
 
-    /* Damage Red Vignette */
+    /* Damage Red Vignette (intense crimson pulse when struck!) */
     #damage-vignette {
       position: fixed; inset: 0; pointer-events: none; opacity: 0;
-      background: radial-gradient(circle at center, transparent 52%, rgba(200,20,20,0.78) 100%);
+      background: radial-gradient(circle at center, transparent 42%, rgba(215,18,18,0.88) 100%);
     }
 
     /* Top Center Tactical Compass + Waypoint + Live Telemetry (FPS & Distance from HQ!) */
@@ -185,24 +193,73 @@
       pointer-events: none;
     }
 
-    /* Directional Bullet Hit-Arc Indicator (shows exact enemy fire direction!) */
+    /* Unmistakable Directional Bullet Hit-Arc Indicator (shows exact enemy fire direction!) */
     #hit-dir-indicator {
       position: fixed; top: 50%; left: 50%;
-      width: 154px; height: 154px;
-      margin-left: -77px; margin-top: -77px;
+      width: 196px; height: 196px;
+      margin-left: -98px; margin-top: -98px;
       border-radius: 50%;
-      border: 7px solid transparent;
-      border-top-color: rgba(255, 42, 42, 0.94);
-      filter: drop-shadow(0 0 8px rgba(255, 30, 30, 0.85));
+      border: 11px solid transparent;
+      border-top-color: rgba(255, 36, 36, 0.96);
+      filter: drop-shadow(0 0 12px rgba(255, 25, 25, 0.95));
       pointer-events: none;
       opacity: 0;
-      transition: opacity 0.10s ease-out;
+      transition: opacity 0.08s ease-out;
+    }
+    #hit-dir-indicator::before {
+      content: '';
+      position: absolute; top: -18px; left: 50%;
+      margin-left: -10px;
+      width: 0; height: 0;
+      border-left: 10px solid transparent;
+      border-right: 10px solid transparent;
+      border-bottom: 14px solid #ff2424;
+    }
+
+    /* Floating Anatomical Hit-Zone & Damage Popups */
+    #damage-popups {
+      position: fixed; inset: 0; pointer-events: none; overflow: hidden;
+    }
+    .dmg-pop {
+      position: absolute; left: 0; top: 0;
+      font-weight: 900; font-size: 13.5px; line-height: 1.1;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.95), 0 0 6px rgba(0,0,0,0.75);
+      white-space: nowrap; direction: rtl;
+      transform: translate(-50%, -50%);
+      will-change: transform, opacity;
+    }
+    .dmg-pop.zone-head {
+      color: #ffd54f; font-size: 17px;
+      text-shadow: 0 0 10px rgba(255, 196, 0, 0.95), 0 2px 4px #000;
+    }
+    .dmg-pop.zone-chest { color: #ff7043; font-size: 14.5px; }
+    .dmg-pop.zone-stomach { color: #ffca28; font-size: 13.5px; }
+    .dmg-pop.zone-arm, .dmg-pop.zone-leg { color: #80deea; font-size: 12.5px; }
+
+    /* Kill Confirmation Banner (shows Kill Zone & Score Bonus!) */
+    #kill-banner {
+      position: fixed; top: 112px; left: 50%; transform: translateX(-50%) scale(0.92);
+      padding: 6px 18px; border-radius: 16px;
+      background: linear-gradient(135deg, rgba(35, 12, 12, 0.90), rgba(15, 18, 16, 0.90));
+      border: 1.5px solid rgba(255, 82, 82, 0.85);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+      color: #fff; font-size: 13px; font-weight: 900; direction: rtl;
+      pointer-events: none; opacity: 0;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      white-space: nowrap;
+    }
+    #kill-banner.active { opacity: 1; transform: translateX(-50%) scale(1.0); }
+    #kill-banner.headshot {
+      border-color: #ffd54f;
+      color: #ffd54f;
+      box-shadow: 0 0 18px rgba(255, 213, 79, 0.45);
     }
   </style>
 </head>
 <body>
   <div id="canvas-host"></div>
   <div id="labels-layer"></div>
+  <div id="damage-popups"></div>
 
   <div id="crosshair">
     <div class="ch-tick ch-top"></div>
@@ -211,8 +268,10 @@
     <div class="ch-tick ch-right"></div>
     <div class="ch-dot"></div>
   </div>
+  <div id="crosshair-zone-hint"></div>
   <div id="hitmarker"></div>
   <div id="hit-dir-indicator"></div>
+  <div id="kill-banner"></div>
 
   <div id="scope-overlay">
     <div id="scope-ring"></div>
@@ -251,6 +310,9 @@
   <canvas id="radar" width="116" height="116"></canvas>
 
   <script src="three.min.js"></script>
+  <script src="GLTFLoader.js"></script>
+  <script src="SkeletonUtils.js"></script>
+  <script src="soldier_model_data.js"></script>
   <script src="audio3d.js"></script>
   <script src="engine3d.js"></script>
 </body>

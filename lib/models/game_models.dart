@@ -229,6 +229,7 @@ class PlayerSnapshot {
   final double y;
   final double z; // 3D surface elevation
   final double angle;
+  final double pitch;
   final double hp;
   final double armor;
   final bool alive;
@@ -255,6 +256,7 @@ class PlayerSnapshot {
     required this.y,
     this.z = 0,
     required this.angle,
+    this.pitch = 0,
     required this.hp,
     this.armor = 0,
     required this.alive,
@@ -284,6 +286,7 @@ class PlayerSnapshot {
         'y': double.parse(y.toStringAsFixed(1)),
         'z': double.parse(z.toStringAsFixed(1)),
         'a': double.parse(angle.toStringAsFixed(3)),
+        'p': double.parse(pitch.toStringAsFixed(3)),
         'hp': hp.round(),
         'ar': armor.round(),
         'al': alive,
@@ -311,6 +314,7 @@ class PlayerSnapshot {
         y: (json['y'] as num?)?.toDouble() ?? 0,
         z: (json['z'] as num?)?.toDouble() ?? 0,
         angle: (json['a'] as num?)?.toDouble() ?? 0,
+        pitch: (json['p'] as num?)?.toDouble() ?? 0,
         hp: (json['hp'] as num?)?.toDouble() ?? 0,
         armor: (json['ar'] as num?)?.toDouble() ?? 0,
         alive: json['al'] as bool? ?? false,
@@ -376,7 +380,7 @@ class ProjectileSnapshot {
 }
 
 class CombatEvent {
-  final String type; // shot, knife, hit, kill, pickup, disconnect
+  final String type; // shot, knife, hit, kill, impact, pickup, disconnect
   final double x;
   final double y;
   final double? hitZ;
@@ -386,6 +390,8 @@ class CombatEvent {
   final String? actorName;
   final String? targetName;
   final String? weaponId;
+  final String? hitZone; // head, chest, stomach, arm, leg
+  final int? damage;
   final int? points;
 
   const CombatEvent({
@@ -399,6 +405,8 @@ class CombatEvent {
     this.actorName,
     this.targetName,
     this.weaponId,
+    this.hitZone,
+    this.damage,
     this.points,
   });
 
@@ -413,6 +421,8 @@ class CombatEvent {
         if (actorName != null) 'an': actorName,
         if (targetName != null) 'tn': targetName,
         if (weaponId != null) 'w': weaponId,
+        if (hitZone != null) 'zn': hitZone,
+        if (damage != null) 'dmg': damage,
         if (points != null) 'pt': points,
       };
 
@@ -427,6 +437,8 @@ class CombatEvent {
         actorName: json['an'] as String?,
         targetName: json['tn'] as String?,
         weaponId: json['w'] as String?,
+        hitZone: json['zn'] as String?,
+        damage: (json['dmg'] as num?)?.toInt(),
         points: (json['pt'] as num?)?.toInt(),
       );
 }

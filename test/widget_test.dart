@@ -204,6 +204,112 @@ void main() {
       final afterHead = snap.players.firstWhere((p) => p.id == 'p2');
       expect(afterHead.alive, isFalse, reason: 'Pinpoint sniper headshot MUST eliminate target!');
       expect(snap.players.firstWhere((p) => p.id == 'p1').kills, 1);
+      final killEv = snap.events.firstWhere((e) => e.type == 'kill');
+      expect(killEv.hitZone, 'head');
+      expect(killEv.damage, greaterThan(100));
+    });
+
+    test('ANATOMICAL HIT ZONES: Crouch & Prone oriented hitboxes, limb multipliers, armor bypass on head, and event round-trip', () {
+      const rangeMap = GameMap(
+        id: 'test_zones',
+        width: 1200,
+        height: 600,
+        groundColorHex: 0xFF333333,
+        gridColorHex: 0xFF444444,
+        obstacles: [],
+        spawns: [
+          SpawnPoint(150, 300, 0),
+          SpawnPoint(450, 300, math.pi), // 300 units East, facing West (toward P1)
+        ],
+        pickupSpawns: [],
+      );
+
+      final sim = GameSimulationEngine(map: rangeMap, mode: MatchMode.endless, trueBallistics: true);
+      sim.startMatch(const [
+        LobbyPlayer(id: 'p1', name: 'نواف', isHost: true, ready: true, connected: true, colorIndex: 0),
+        LobbyPlayer(id: 'p2', name: 'Target', isHost: false, ready: true, connected: true, colorIndex: 1),
+      ]);
+      for (var i = 0; i < 65; i++) {
+        sim.step(0.05);
+      }
+
+      // 1) Leg hit (z=8.0 over 300u): hits 'leg', deals ~0.65x damage (~51), does NOT consume vest armor (armor stays 25)!
+      final legPitch = math.atan2(8.0 - 32.5, 300.0);
+      final legYaw = math.atan2(3.2, 300.0); // aim at right leg
+      sim.applyInput('p1', PlayerInput(aimAngle: legYaw, aimPitch: legPitch, firing: true, weapon: WeaponType.sniper));
+      var snap = sim.step(0.05);
+      sim.applyInput('p1', PlayerInput(aimAngle: legYaw, aimPitch: legPitch, firing: false, weapon: WeaponType.sniper));
+      final legEv = snap.events.firstWhere((e) => e.type == 'hit');
+      expect(legEv.hitZone, 'leg');
+      expect(snap.players.firstWhere((p) => p.id == 'p2').armor, closeTo(25.0, 0.5), reason: 'Leg shot must not hit chest armor!');
+      expect(snap.players.firstWhere((p) => p.id == 'p2').hp, closeTo(100 - 78 * 0.65, 2.0));
+
+      // CombatEvent hitZone & damage JSON round-trip
+      final decodedEv = CombatEvent.fromJson(legEv.toJson());
+      expect(decodedEv.hitZone, 'leg');
+      expect(decodedEv.damage, legEv.damage);
+
+      for (var i = 0; i < 35; i++) {
+        sim.step(0.05);
+      }
+
+      // 2) Arm hit (z=24.0, lateral +8.2u over 300u): hits 'arm', deals 0.60x damage (~47), does NOT consume armor!
+      final armPitch = math.atan2(24.0 - 32.5, 300.0);
+      final armYaw = math.atan2(8.2, 300.0);
+      sim.applyInput('p1', PlayerInput(aimAngle: armYaw, aimPitch: armPitch, firing: true, weapon: WeaponType.sniper));
+      snap = sim.step(0.05);
+      sim.applyInput('p1', PlayerInput(aimAngle: armYaw, aimPitch: armPitch, firing: false, weapon: WeaponType.sniper));
+      final armEv = snap.events.firstWhere((e) => e.type == 'hit');
+      expect(armEv.hitZone, 'arm');
+      expect(snap.players.firstWhere((p) => p.id == 'p2').armor, closeTo(25.0, 0.5));
+
+      for (var i = 0; i < 35; i++) {
+        sim.step(0.05);
+      }
+
+      // 3) Target CROUCHES: standing head height (z=34.8) MUST now MISS, while crouched head (z=25.5) scores 1-shot KILL!
+      sim.applyInput('p2', const PlayerInput(aimAngle: math.pi, stance: PlayerStance.crouching));
+      sim.step(0.05);
+      final standHeadPitch = math.atan2(34.8 - 32.5, 300.0);
+      sim.applyInput('p1', PlayerInput(aimAngle: 0.0, aimPitch: standHeadPitch, firing: true, weapon: WeaponType.sniper));
+      snap = sim.step(0.05);
+      sim.applyInput('p1', PlayerInput(aimAngle: 0.0, aimPitch: standHeadPitch, firing: false, weapon: WeaponType.sniper));
+      expect(snap.events.where((e) => e.type == 'hit'), isEmpty, reason: 'Standing head height must miss crouched enemy!');
+
+      for (var i = 0; i < 35; i++) {
+        sim.step(0.05);
+      }
+
+      final crouchHeadPitch = math.atan2(25.5 - 32.5, 300.0 - 2.2);
+      sim.applyInput('p1', PlayerInput(aimAngle: 0.0, aimPitch: crouchHeadPitch, firing: true, weapon: WeaponType.sniper));
+      snap = sim.step(0.05);
+      sim.applyInput('p1', PlayerInput(aimAngle: 0.0, aimPitch: crouchHeadPitch, firing: false, weapon: WeaponType.sniper));
+      final crouchKill = snap.events.firstWhere((e) => e.type == 'kill');
+      expect(crouchKill.hitZone, 'head');
+      expect(snap.players.firstWhere((p) => p.id == 'p2').alive, isFalse);
+
+      // 4) Respawn P2 and test PRONE oriented forward head hitbox!
+      for (var i = 0; i < 80; i++) {
+        sim.step(0.05);
+      }
+      // P2 respawns at one of the spawns; force P2 to lie prone facing perpendicular (South, +pi/2)
+      final p2Now = sim.step(0.05).players.firstWhere((p) => p.id == 'p2');
+      expect(p2Now.alive, isTrue);
+      sim.applyInput('p2', const PlayerInput(aimAngle: math.pi / 2, stance: PlayerStance.prone));
+      sim.step(0.05);
+      final p1Now = sim.step(0.05).players.firstWhere((p) => p.id == 'p1');
+      // Prone head is +17.5 units in P2's facing direction (+Y = South) at z = 9.5!
+      final headX = p2Now.x;
+      final headY = p2Now.y + 17.5;
+      final dx = headX - p1Now.x;
+      final dy = headY - p1Now.y;
+      final dist2d = math.sqrt(dx * dx + dy * dy);
+      final proneHeadYaw = math.atan2(dy, dx);
+      final proneHeadPitch = math.atan2((p2Now.z + 9.5) - (p1Now.z + 32.5), dist2d);
+      sim.applyInput('p1', PlayerInput(aimAngle: proneHeadYaw, aimPitch: proneHeadPitch, firing: true, weapon: WeaponType.sniper));
+      snap = sim.step(0.05);
+      final proneKill = snap.events.firstWhere((e) => e.type == 'kill');
+      expect(proneKill.hitZone, 'head', reason: 'Prone forward-offset head hitbox MUST register headshot kill!');
     });
 
     test('endless mode never expires, precision sniper scores kill, renamePlayer works, and finishes manually', () {

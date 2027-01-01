@@ -60,12 +60,12 @@ class _SimPlayer {
   });
 
   double get eyeHeight => stance == PlayerStance.prone
-      ? 7.5
-      : (stance == PlayerStance.crouching ? 20.0 : 32.5);
+      ? 8.5
+      : (stance == PlayerStance.crouching ? 22.5 : 32.5);
 
   double get bodyHeight => stance == PlayerStance.prone
-      ? 11.5
-      : (stance == PlayerStance.crouching ? 26.0 : 40.0);
+      ? 13.5
+      : (stance == PlayerStance.crouching ? 29.5 : 39.5);
 
   PlayerSnapshot toSnapshot() => PlayerSnapshot(
         id: id,
@@ -75,6 +75,7 @@ class _SimPlayer {
         y: y,
         z: z,
         angle: angle,
+        pitch: pitch,
         hp: hp,
         armor: armor,
         alive: alive,
@@ -836,7 +837,16 @@ class GameSimulationEngine {
           continue;
         }
         final dmg = attacker.isBot ? spec.damage * 0.6 : spec.damage;
-        _applyDamage(attacker, target, dmg, target.x, target.y, target.z + target.bodyHeight * 0.6, isHeadshot: false);
+        _applyDamage(
+          attacker,
+          target,
+          dmg,
+          target.x,
+          target.y,
+          target.z + target.bodyHeight * 0.6,
+          hitZone: 'chest',
+          armorAbsorbFactor: 0.45,
+        );
       }
       return;
     }
@@ -861,20 +871,20 @@ class GameSimulationEngine {
     ));
 
     final stanceSpreadMult = attacker.stance == PlayerStance.standing
-        ? 0.85
-        : (attacker.stance == PlayerStance.crouching ? 0.40 : 0.15);
+        ? 0.72
+        : (attacker.stance == PlayerStance.crouching ? 0.32 : 0.10);
     final count = spec.pellets;
 
     for (var i = 0; i < count; i++) {
       // Bots have realistic human firing dispersion; human match-grade sniper stays pinpoint on crosshair!
       final botExtraDispersion = attacker.isBot ? (_rng.nextDouble() - 0.5) * 0.16 : 0.0;
       final yawOffset = (count > 1
-              ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.020
+              ? ((i / (count - 1)) - 0.5) * spec.spreadRad + (_rng.nextDouble() - 0.5) * 0.018
               : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult) +
           botExtraDispersion;
       final pitchOffset = (count > 1
-              ? (_rng.nextDouble() - 0.5) * spec.spreadRad * 0.55
-              : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult * 0.7) +
+              ? (_rng.nextDouble() - 0.5) * spec.spreadRad * 0.52
+              : (_rng.nextDouble() - 0.5) * spec.spreadRad * stanceSpreadMult * 0.65) +
           (attacker.isBot ? (_rng.nextDouble() - 0.5) * 0.06 : 0.0);
 
       final rayYaw = aimYaw + yawOffset;
@@ -900,105 +910,150 @@ class GameSimulationEngine {
         z2: maxEndZ,
       );
 
-      // 2. Check closest alive enemy against TRUE ANATOMICAL 3D HITBOXES (Head / Torso / Legs)!
+      // 2. Check closest alive enemy against TRUE ANATOMICAL 3D HITBOXES per stance!
+      // Zones: Head (critical kill point, 2.2x, bypasses vest), Chest (1.0x, armored),
+      // Stomach (0.90x, partial armor), Left/Right Arms (0.60x), Left/Right Legs (0.65x).
       _SimPlayer? hitTarget;
       double bestT = wallT ?? 1.01;
-      bool isHeadshot = false;
+      String hitZone = 'chest';
       double zoneDmgMult = 1.0;
+      double armorAbsorb = 0.65;
+
+      double dropAt(double t) {
+        if (!_trueBallistics || attacker.weapon != WeaponType.sniper) return 0.0;
+        final hitDist = t * spec.range;
+        if (hitDist <= 700.0) return 0.0;
+        final over = hitDist - 700.0;
+        return 0.0000055 * over * over;
+      }
 
       for (final target in _players.values) {
         if (target.id == attacker.id || !target.alive || !target.connected) continue;
 
         final isProne = target.stance == PlayerStance.prone;
         final isCrouch = target.stance == PlayerStance.crouching;
+        final fX = math.cos(target.angle);
+        final fY = math.sin(target.angle);
+        final rX = -fY;
+        final rY = fX;
 
-        // Anatomical vertical zone boundaries matching exact rendered 3D Spec-Ops operator proportions!
-        final headBottom = target.z + (isProne ? 6.2 : (isCrouch ? 19.0 : 30.2));
-        final headTop = target.z + (isProne ? 12.2 : (isCrouch ? 27.2 : 39.2));
-        final torsoBottom = target.z + (isProne ? 0.0 : (isCrouch ? 9.5 : 14.2));
-        final legsBottom = target.z - 0.5;
+        void testCylinder({
+          required double cx,
+          required double cy,
+          required double r,
+          required double zMin,
+          required double zMax,
+          required String zone,
+          required double dmgMult,
+          required double armAbsorb,
+        }) {
+          final t = _segmentCircleHitT(startX, startY, maxEndX, maxEndY, cx, cy, r);
+          if (t == null || t >= bestT) return;
+          final rayZ = startZ + (maxEndZ - startZ) * t - dropAt(t);
+          if (rayZ >= zMin && rayZ <= zMax) {
+            bestT = t;
+            hitTarget = target;
+            hitZone = zone;
+            zoneDmgMult = dmgMult;
+            armorAbsorb = armAbsorb;
+          }
+        }
 
-        // First test Head cylinder (tight 4.8 radius -> true sniper headshot skill!)
-        final tHead = _segmentCircleHitT(
+        // --- A) HEAD (True 3D Sphere Kill Point!) ---
+        final headFwd = isProne ? 17.5 : (isCrouch ? 2.2 : 0.0);
+        final headCenterX = target.x + fX * headFwd;
+        final headCenterY = target.y + fY * headFwd;
+        final headCenterZ = target.z + (isProne ? 9.5 : (isCrouch ? 25.5 : 34.8));
+        final headR = isProne ? 5.0 : headHitRadius;
+
+        final tHead = _segmentSphereHitT(
           startX,
           startY,
+          startZ,
           maxEndX,
           maxEndY,
-          target.x,
-          target.y,
-          headHitRadius,
+          maxEndZ,
+          headCenterX,
+          headCenterY,
+          headCenterZ,
+          headR,
+          dropAt: dropAt,
         );
         if (tHead != null && tHead < bestT) {
-          final hitDist = tHead * spec.range;
-          final dropZ = (_trueBallistics && attacker.weapon == WeaponType.sniper && hitDist > 700)
-              ? 0.0000055 * (hitDist - 700) * (hitDist - 700)
-              : 0.0;
-          final rayZ = startZ + (maxEndZ - startZ) * tHead - dropZ;
-          if (rayZ >= headBottom && rayZ <= headTop) {
-            bestT = tHead;
-            hitTarget = target;
-            isHeadshot = !attacker.isBot;
-            zoneDmgMult = isHeadshot ? 2.2 : 1.0;
-            continue;
-          }
+          bestT = tHead;
+          hitTarget = target;
+          hitZone = 'head';
+          zoneDmgMult = attacker.isBot ? 1.25 : 2.2;
+          armorAbsorb = 0.0; // Headshots bypass torso armor plate!
         }
 
-        // Next test Torso / Chest cylinder (realistic 7.8 radius, or 9.0 when belly-down prone)
-        final tTorso = _segmentCircleHitT(
-          startX,
-          startY,
-          maxEndX,
-          maxEndY,
-          target.x,
-          target.y,
-          isProne ? 9.0 : torsoHitRadius,
+        // --- B) CHEST (Upper Vital Torso, protected by SAPI Armor Plate) ---
+        final chestFwd = isProne ? 8.5 : (isCrouch ? 1.2 : 0.0);
+        testCylinder(
+          cx: target.x + fX * chestFwd,
+          cy: target.y + fY * chestFwd,
+          r: isProne ? 7.4 : torsoHitRadius,
+          zMin: target.z + (isProne ? 2.0 : (isCrouch ? 14.5 : 20.5)),
+          zMax: target.z + (isProne ? 11.2 : (isCrouch ? 21.5 : 30.5)),
+          zone: 'chest',
+          dmgMult: 1.0,
+          armAbsorb: 0.65,
         );
-        if (tTorso != null && tTorso < bestT) {
-          final hitDist = tTorso * spec.range;
-          final dropZ = (_trueBallistics && attacker.weapon == WeaponType.sniper && hitDist > 700)
-              ? 0.0000055 * (hitDist - 700) * (hitDist - 700)
-              : 0.0;
-          final rayZ = startZ + (maxEndZ - startZ) * tTorso - dropZ;
-          if (rayZ >= torsoBottom && rayZ <= headBottom) {
-            bestT = tTorso;
-            hitTarget = target;
-            isHeadshot = false;
-            zoneDmgMult = 1.0;
-            continue;
-          }
+
+        // --- C) STOMACH / PELVIS (Lower Torso, 0.90x dmg, lighter armor coverage) ---
+        final stomFwd = isProne ? -0.5 : 0.0;
+        testCylinder(
+          cx: target.x + fX * stomFwd,
+          cy: target.y + fY * stomFwd,
+          r: isProne ? 7.0 : 7.2,
+          zMin: target.z + (isProne ? 1.5 : (isCrouch ? 9.2 : 14.0)),
+          zMax: target.z + (isProne ? 10.2 : (isCrouch ? 14.5 : 20.5)),
+          zone: 'stomach',
+          dmgMult: 0.90,
+          armAbsorb: 0.45,
+        );
+
+        // --- D) LEFT & RIGHT ARMS (0.60x limb damage, unarmored) ---
+        final armFwd = isProne ? 12.0 : (isCrouch ? 1.5 : 0.0);
+        final armLat = isProne ? 7.6 : 8.0;
+        final armZMin = target.z + (isProne ? 2.0 : (isCrouch ? 12.5 : 17.0));
+        final armZMax = target.z + (isProne ? 9.8 : (isCrouch ? 22.0 : 29.5));
+        for (final side in const [-1.0, 1.0]) {
+          testCylinder(
+            cx: target.x + fX * armFwd + rX * armLat * side,
+            cy: target.y + fY * armFwd + rY * armLat * side,
+            r: isProne ? 3.6 : 3.5,
+            zMin: armZMin,
+            zMax: armZMax,
+            zone: 'arm',
+            dmgMult: 0.60,
+            armAbsorb: 0.0,
+          );
         }
 
-        // Finally test Legs cylinder (6.8 radius, 0.65x realistic limb damage)
-        if (!isProne) {
-          final tLegs = _segmentCircleHitT(
-            startX,
-            startY,
-            maxEndX,
-            maxEndY,
-            target.x,
-            target.y,
-            legHitRadius,
+        // --- E) LEFT & RIGHT LEGS (0.65x limb damage, unarmored) ---
+        final legFwd = isProne ? -11.5 : (isCrouch ? -1.0 : 0.0);
+        final legLat = isProne ? 3.2 : (isCrouch ? 3.4 : 3.2);
+        final legZMin = target.z + (isProne ? 0.0 : -0.5);
+        final legZMax = target.z + (isProne ? 8.2 : (isCrouch ? 9.2 : 14.0));
+        for (final side in const [-1.0, 1.0]) {
+          testCylinder(
+            cx: target.x + fX * legFwd + rX * legLat * side,
+            cy: target.y + fY * legFwd + rY * legLat * side,
+            r: isProne ? 4.4 : (isCrouch ? 4.2 : 4.0),
+            zMin: legZMin,
+            zMax: legZMax,
+            zone: 'leg',
+            dmgMult: 0.65,
+            armAbsorb: 0.0,
           );
-          if (tLegs != null && tLegs < bestT) {
-            final hitDist = tLegs * spec.range;
-            final dropZ = (_trueBallistics && attacker.weapon == WeaponType.sniper && hitDist > 700)
-                ? 0.0000055 * (hitDist - 700) * (hitDist - 700)
-                : 0.0;
-            final rayZ = startZ + (maxEndZ - startZ) * tLegs - dropZ;
-            if (rayZ >= legsBottom && rayZ < torsoBottom) {
-              bestT = tLegs;
-              hitTarget = target;
-              isHeadshot = false;
-              zoneDmgMult = 0.65;
-            }
-          }
         }
       }
 
       final finalT = hitTarget != null ? bestT : (wallT ?? 1.0);
       final endX = startX + (maxEndX - startX) * finalT;
       final endY = startY + (maxEndY - startY) * finalT;
-      final endZ = startZ + (maxEndZ - startZ) * finalT;
+      final endZ = startZ + (maxEndZ - startZ) * finalT - dropAt(finalT);
 
       _tracers.add(_VisualTracer(
         id: _nextTracerId++,
@@ -1011,10 +1066,20 @@ class GameSimulationEngine {
         z: (startZ + endZ) * 0.5,
       ));
 
-      if (hitTarget != null) {
+      final targetHit = hitTarget;
+      if (targetHit != null) {
         final baseDmg = attacker.isBot ? spec.damage * 0.55 : spec.damage;
         final finalDmg = baseDmg * zoneDmgMult;
-        _applyDamage(attacker, hitTarget, finalDmg, endX, endY, endZ, isHeadshot: isHeadshot);
+        _applyDamage(
+          attacker,
+          targetHit,
+          finalDmg,
+          endX,
+          endY,
+          endZ,
+          hitZone: hitZone,
+          armorAbsorbFactor: armorAbsorb,
+        );
       } else if (wallT != null && (i == 0 || i == count - 1)) {
         // Spawn dust / stone ricochet impact puff where bullet hits wall or sand!
         _pendingEvents.add(CombatEvent(
@@ -1037,9 +1102,12 @@ class GameSimulationEngine {
     double hitX,
     double hitY,
     double hitZ, {
-    required bool isHeadshot,
+    required String hitZone,
+    double armorAbsorbFactor = 0.65,
   }) {
     if (!target.alive) return;
+
+    final isHeadshot = hitZone == 'head' && !attacker.isBot;
 
     // Taking damage alerts a bot to the shooter immediately!
     if (target.isBot) {
@@ -1048,8 +1116,8 @@ class GameSimulationEngine {
     }
 
     double remainingDmg = damage;
-    if (target.armor > 0) {
-      final absorbed = math.min(target.armor, damage * 0.65);
+    if (target.armor > 0 && armorAbsorbFactor > 0) {
+      final absorbed = math.min(target.armor, damage * armorAbsorbFactor);
       target.armor = math.max(0, target.armor - absorbed);
       remainingDmg = damage - absorbed;
     }
@@ -1059,6 +1127,7 @@ class GameSimulationEngine {
 
     // Angle FROM target TOWARD attacker (drives realistic directional hit-arc & stagger direction!)
     final fromAttackerAngle = math.atan2(attacker.y - target.y, attacker.x - target.x);
+    final dealtInt = math.max(1, remainingDmg.round());
 
     _pendingEvents.add(CombatEvent(
       type: 'hit',
@@ -1071,6 +1140,8 @@ class GameSimulationEngine {
       actorName: attacker.name,
       targetName: target.name,
       weaponId: isHeadshot ? 'headshot' : attacker.weapon.id,
+      hitZone: hitZone,
+      damage: dealtInt,
     ));
 
     if (target.hp <= 0) {
@@ -1094,6 +1165,8 @@ class GameSimulationEngine {
         actorName: attacker.name,
         targetName: target.name,
         weaponId: isHeadshot ? 'headshot' : attacker.weapon.id,
+        hitZone: hitZone,
+        damage: dealtInt,
         points: killPoints,
       ));
     }
@@ -1199,6 +1272,49 @@ class GameSimulationEngine {
     final sqrtDisc = math.sqrt(disc);
     final t1 = (-b - sqrtDisc) / (2 * a);
     final t2 = (-b + sqrtDisc) / (2 * a);
+
+    if (t1 >= 0 && t1 <= 1) return t1;
+    if (t2 >= 0 && t2 <= 1) return 0.0;
+    return null;
+  }
+
+  /// True 3D ray-vs-sphere intersection (with ballistic gravity drop accounted for at hit distance).
+  static double? _segmentSphereHitT(
+    double x1,
+    double y1,
+    double z1,
+    double x2,
+    double y2,
+    double z2,
+    double cx,
+    double cy,
+    double cz,
+    double r, {
+    required double Function(double t) dropAt,
+  }) {
+    final dx = x2 - x1;
+    final dy = y2 - y1;
+    final dz = z2 - z1;
+    final lenSq = dx * dx + dy * dy + dz * dz;
+    if (lenSq < 1e-8) return null;
+
+    // Estimate closest approach t along 3D segment to evaluate sniper drop cleanly
+    final tApprox = (((cx - x1) * dx + (cy - y1) * dy + (cz - z1) * dz) / lenSq).clamp(0.0, 1.0);
+    final drop = dropAt(tApprox);
+    final effCz = cz + drop; // Equivalent to shifting ray down by drop
+
+    final fx = x1 - cx;
+    final fy = y1 - cy;
+    final fz = z1 - effCz;
+
+    final b = 2 * (fx * dx + fy * dy + fz * dz);
+    final c = (fx * fx + fy * fy + fz * fz) - r * r;
+    final disc = b * b - 4 * lenSq * c;
+    if (disc < 0) return null;
+
+    final sqrtDisc = math.sqrt(disc);
+    final t1 = (-b - sqrtDisc) / (2 * lenSq);
+    final t2 = (-b + sqrtDisc) / (2 * lenSq);
 
     if (t1 >= 0 && t1 <= 1) return t1;
     if (t2 >= 0 && t2 <= 1) return 0.0;

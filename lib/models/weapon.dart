@@ -61,13 +61,13 @@ class WeaponSpec {
       range: 2400,
       cooldownSec: 0.085, // Crisp ~705 RPM full-auto M4A1 cadence
       projectileSpeed: 2200,
-      spreadRad: 0.011,
+      spreadRad: 0.0055,
       supportsScope: true,
       scopeFov: 40, // 2x Holographic Tactical Sight
     ),
     WeaponType.sniper: WeaponSpec(
       type: WeaponType.sniper,
-      damage: 78, // Chest: 78 dmg; True Headshot (2.2x): 171 dmg (1-shot kill!); Limb (0.65x): 51 dmg
+      damage: 78, // Chest: 78 dmg; True Headshot (2.2x): 171 dmg (1-shot kill!); Limb (0.60-0.65x): 47-51 dmg
       range: 9500, // True multi-kilometer long-range sniping across 20,000x20,000 world!
       cooldownSec: 0.90, // Crisp tactical bolt-action cycle
       projectileSpeed: 3400,
@@ -84,7 +84,7 @@ class WeaponSpec {
       range: 980,
       cooldownSec: 0.068, // Rapid ~880 RPM CQB MP5 burst
       projectileSpeed: 1850,
-      spreadRad: 0.023,
+      spreadRad: 0.013,
       moveSpeedBonus: 1.06,
       supportsScope: true,
       scopeFov: 48,
@@ -96,7 +96,7 @@ class WeaponSpec {
       cooldownSec: 0.56, // Snappy tactical pump cycle
       projectileSpeed: 1450,
       pellets: 6,
-      spreadRad: 0.125,
+      spreadRad: 0.112,
       postShotSlowSec: 0.18,
       postShotSpeedFactor: 0.82,
     ),
@@ -106,7 +106,7 @@ class WeaponSpec {
       range: 850,
       cooldownSec: 0.16, // Fast semi-auto M9 trigger response
       projectileSpeed: 1650,
-      spreadRad: 0.009,
+      spreadRad: 0.0048,
       moveSpeedBonus: 1.04,
     ),
     WeaponType.knife: WeaponSpec(
